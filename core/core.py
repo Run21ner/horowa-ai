@@ -1,7 +1,7 @@
 """
-core.py — LEO command pipeline + AI provider routing
-Providers: Gemini, OpenAI (ChatGPT), Anthropic (Claude), Ollama (offline)
+core.py — HOROWA AI core logic and command pipeline
 """
+
 import winsound
 import os
 import re
@@ -10,182 +10,18 @@ import threading
 import requests
 import json
 
-from speech       import HorowaSpeech
-from mic_listener import HorowaMic
-from skills_handler import HorowaAgent as LeoAgent, execute_tool, discover_skills
+from manager import (
+    load_config, save_config, PLUGINS_DIR,
+    get_speech, get_mic
+)
+from skills.tools import execute_tool
+from skills.skills_handler import discover_skills
+from .providers import PROVIDER_MAP
 
 
-# ── Provider adapters ─────────────────────────────────────────────────────────
-
-class GeminiProvider:
-    NAME = "gemini"
-
-    def __init__(self, api_key, model, system_prompt):
-        from google import genai
-        self.client        = genai.Client(api_key=api_key)
-        self.model         = model
-        self.system_prompt = system_prompt
-        self._agent        = None
-
-    def init_agent(self, api_key, model, system_prompt,
-                   confirm_cb, minimize_cb, speech_cb):
-        from skills_handler import HorowaAgent as LeoAgent
-        self._agent = LeoAgent(
-            api_key=api_key,
-            model_name=model,
-            system_prompt=system_prompt,
-            confirm_callback=confirm_cb,
-            minimize_callback=minimize_cb,
-            speech_callback=speech_cb,
-            gemini_client=self.client
-        )
-
-    def chat(self, query):
-        if self._agent:
-            self._agent.model_name = self.model
-            return self._agent.run(query)
-        resp = self.client.models.generate_content(
-            model=self.model,
-            contents=f"{self.system_prompt}\n\nUser: {query}"
-        )
-        return resp.text
-
-    def clear_memory(self):
-        if self._agent: self._agent.clear_memory()
-
-    @staticmethod
-    def fetch_models(api_key):
-        try:
-            from google import genai
-            c = genai.Client(api_key=api_key)
-            models = []
-            for m in c.models.list():
-                actions = getattr(m, "supported_actions", None) or \
-                          getattr(m, "supported_generation_methods", [])
-                if "generateContent" in actions:
-                    name = m.name.replace("models/", "")
-                    models.append(name)
-            return sorted(models) if models else ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"]
-        except Exception as e:
-            print(f"[GEMINI MODELS] {e}")
-            return ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"]
-
-
-class OpenAIProvider:
-    NAME = "openai"
-
-    def __init__(self, api_key, model, system_prompt):
-        self.api_key       = api_key
-        self.model         = model
-        self.system_prompt = system_prompt
-        self._history      = []
-
-    def chat(self, query):
-        self._history.append({"role": "user", "content": query})
-        messages = [{"role": "system", "content": self.system_prompt}] + self._history
-        try:
-            resp = requests.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {self.api_key}",
-                         "Content-Type": "application/json"},
-                json={"model": self.model, "messages": messages},
-                timeout=60
-            )
-            resp.raise_for_status()
-            text = resp.json()["choices"][0]["message"]["content"]
-            self._history.append({"role": "assistant", "content": text})
-            if len(self._history) > 40:
-                self._history = self._history[-40:]
-            return text
-        except Exception as e:
-            return f"OpenAI error: {e}"
-
-    def clear_memory(self):
-        self._history = []
-
-    @staticmethod
-    def fetch_models(api_key):
-        try:
-            resp = requests.get(
-                "https://api.openai.com/v1/models",
-                headers={"Authorization": f"Bearer {api_key}"},
-                timeout=8
-            )
-            resp.raise_for_status()
-            ids = [m["id"] for m in resp.json()["data"]
-                   if "gpt" in m["id"].lower()]
-            return sorted(ids, reverse=True)
-        except Exception as e:
-            print(f"[OPENAI MODELS] {e}")
-            return ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"]
-
-
-class AnthropicProvider:
-    NAME = "anthropic"
-
-    def __init__(self, api_key, model, system_prompt):
-        self.api_key       = api_key
-        self.model         = model
-        self.system_prompt = system_prompt
-        self._history      = []
-
-    def chat(self, query):
-        self._history.append({"role": "user", "content": query})
-        if len(self._history) > 40:
-            self._history = self._history[-40:]
-        try:
-            resp = requests.post(
-                "https://api.anthropic.com/v1/messages",
-                headers={
-                    "x-api-key":         self.api_key,
-                    "anthropic-version":  "2023-06-01",
-                    "content-type":       "application/json"
-                },
-                json={
-                    "model":      self.model,
-                    "max_tokens": 2048,
-                    "system":     self.system_prompt,
-                    "messages":   self._history
-                },
-                timeout=60
-            )
-            resp.raise_for_status()
-            text = resp.json()["content"][0]["text"]
-            self._history.append({"role": "assistant", "content": text})
-            return text
-        except Exception as e:
-            return f"Anthropic error: {e}"
-
-    def clear_memory(self):
-        self._history = []
-
-    @staticmethod
-    def fetch_models(api_key):
-        try:
-            resp = requests.get(
-                "https://api.anthropic.com/v1/models",
-                headers={
-                    "x-api-key":        api_key,
-                    "anthropic-version": "2023-06-01"
-                },
-                timeout=8
-            )
-            resp.raise_for_status()
-            return [m["id"] for m in resp.json().get("data", [])]
-        except Exception as e:
-            print(f"[ANTHROPIC MODELS] {e}")
-            return ["claude-sonnet-4-5", "claude-opus-4-5",
-                    "claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022"]
-
-
-PROVIDER_MAP = {
-    "gemini":    GeminiProvider,
-    "openai":    OpenAIProvider,
-    "anthropic": AnthropicProvider,
-}
-
-
-# ── Horowa Core ───────────────────────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════
+#  HOROWA CORE
+# ═══════════════════════════════════════════════════════════════
 
 class HorowaCore:
     def __init__(self, gui_callback, amplitude_callback=None,
@@ -200,13 +36,15 @@ class HorowaCore:
 
         self.config = self._read_config()
 
-        # System prompt lives in config.json only — no hardcoded fallback here
+        # System prompt lives in config.json only
         self.system_prompt = self.config.get("system_prompt", "")
 
         # TTS
+        HorowaSpeech = get_speech()
         self.speech = HorowaSpeech()
 
         # Mic
+        HorowaMic = get_mic()
         self.mic = HorowaMic(
             gui_callback=gui_callback,
             amplitude_callback=amplitude_callback,
@@ -226,17 +64,10 @@ class HorowaCore:
     # ── Config ────────────────────────────────────────────────
 
     def _read_config(self):
-        if os.path.exists("config.json"):
-            try:
-                with open("config.json") as f:
-                    return json.load(f)
-            except Exception:
-                pass
-        return {}
+        return load_config()
 
     def _save_config(self, cfg):
-        with open("config.json", "w") as f:
-            json.dump(cfg, f, indent=2)
+        save_config(cfg)
 
     # ── Provider init ─────────────────────────────────────────
 
@@ -252,11 +83,10 @@ class HorowaCore:
                 api_key = f.read().strip()
 
         model         = cfg.get("online_model", self._default_model(provider))
-        # Always pull prompts fresh from config — no hardcoded fallbacks
         self.system_prompt         = cfg.get("system_prompt", "")
         system_prompt              = cfg.get("online_system_prompt", self.system_prompt)
 
-        cls = PROVIDER_MAP.get(provider, GeminiProvider)
+        cls = PROVIDER_MAP.get(provider, PROVIDER_MAP["gemini"])
         try:
             self._provider = cls(api_key, model, system_prompt)
             if provider == "gemini":
@@ -285,7 +115,7 @@ class HorowaCore:
         self.config = self._read_config()
         self._init_provider()
 
-    # ── Mic proxy properties (main.py compatibility) ──────────
+    # ── Mic proxy properties ──────────────────────────────────
 
     @property
     def mic_active(self):
@@ -306,7 +136,7 @@ class HorowaCore:
     def start_mic(self):
         self.mic.start()
 
-    # ── Speech proxy (main.py compatibility) ──────────────────
+    # ── Speech proxy ──────────────────────────────────────────
 
     def add_to_speech(self, text):
         self.speech.speak(text)
@@ -380,7 +210,8 @@ class HorowaCore:
     # ── Online AI response ────────────────────────────────────
 
     def get_ai_response(self, query, speaker_on=True):
-        self._init_provider()   # pick up any config changes
+        if self.mode == "ONLINE" and self._provider is None:
+            self._init_provider()
         try:
             if self.mode == "ONLINE":
                 if not self._provider:
@@ -391,7 +222,7 @@ class HorowaCore:
         except Exception as e:
             return f"AI error: {e}"
 
-    # ── Fast path ───────
+    # ── Fast path ─────────────────────────────────────────────
 
     def _fast_path(self, query):
         lower = query.lower().strip()

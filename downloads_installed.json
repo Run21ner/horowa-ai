@@ -1,0 +1,7 @@
+[
+  {
+    "key": "vosk_model",
+    "label": "Vosk Speech Model",
+    "path": "horowa_engine\\vosk-model"
+  }
+]

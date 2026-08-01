@@ -1,3 +1,8 @@
+"""
+tools.py — Tool definitions and execution for HOROWA AI
+Contains TOOLS list, execute_tool(), and NEEDS_APPROVAL set
+"""
+
 import subprocess
 import webbrowser
 import os
@@ -9,6 +14,13 @@ import base64
 import re
 from google import genai
 from google.genai import types
+
+from manager import ENGINE_DIR
+
+
+# ═══════════════════════════════════════════════════════════════
+#  TOOL DEFINITIONS
+# ═══════════════════════════════════════════════════════════════
 
 TOOLS = [
     types.Tool(function_declarations=[
@@ -148,7 +160,7 @@ TOOLS = [
         ),
         types.FunctionDeclaration(
             name="set_reminder",
-            description="Set a reminder. LEO will speak the message aloud after the given number of seconds.",
+            description="Set a reminder. HOROWA will speak the message aloud after the given number of seconds.",
             parameters=types.Schema(
                 type=types.Type.OBJECT,
                 properties={
@@ -202,18 +214,19 @@ TOOLS = [
     ])
 ]
 
+# Tools that require user confirmation
 NEEDS_APPROVAL = {"write_file", "create_folder", "run_command"}
 
-# Global speech callback — set by LeoCore after init
+# Global callbacks — set by core after init
 _speech_callback = None
+_gemini_client = None
+_gemini_model  = None
+
 
 def set_speech_callback(fn):
     global _speech_callback
     _speech_callback = fn
 
-# Global Gemini client ref for screenshot_describe — set by LeoCore
-_gemini_client = None
-_gemini_model  = None
 
 def set_gemini_refs(client, model):
     global _gemini_client, _gemini_model
@@ -221,7 +234,12 @@ def set_gemini_refs(client, model):
     _gemini_model  = model
 
 
+# ═══════════════════════════════════════════════════════════════
+#  TOOL EXECUTION
+# ═══════════════════════════════════════════════════════════════
+
 def execute_tool(name, args, confirm_callback=None, minimize_callback=None):
+    """Execute a tool by name with given arguments."""
     try:
         # --- approval gate ---
         if name in NEEDS_APPROVAL and confirm_callback:
@@ -231,19 +249,29 @@ def execute_tool(name, args, confirm_callback=None, minimize_callback=None):
                 desc = f"Create folder: {args.get('path')}"
             else:
                 desc = args.get("command", "")
-            reason = args.get("reason", "LEO wants to perform this action")
+            reason = args.get("reason", "HOROWA wants to perform this action")
             approved = confirm_callback(desc, reason)
             if not approved:
                 return "Action cancelled by user."
 
+        # ── App & Web Tools ──────────────────────────────────
+
         if name == "open_app":
-            app_name = args.get("app_name", "")
-            pyautogui.press('win')
-            pyautogui.sleep(0.3)
-            pyautogui.write(app_name)
-            pyautogui.sleep(0.5)
-            pyautogui.press('enter')
-            time.sleep(1.2)
+            app_name = args.get("app_name", "").strip()
+            try:
+                import ctypes
+                ret = ctypes.windll.shell32.ShellExecuteW(
+                    None, "open", app_name, None, None, 10
+                )
+                if ret <= 32:
+                    raise Exception(f"ShellExecute returned {ret}")
+            except Exception:
+                subprocess.Popen(
+                    f'start "" "{app_name}"',
+                    shell=True,
+                    creationflags=subprocess.CREATE_NO_WINDOW
+                )
+            time.sleep(1.5)
             if minimize_callback:
                 minimize_callback()
             return f"Opened {app_name}."
@@ -265,6 +293,8 @@ def execute_tool(name, args, confirm_callback=None, minimize_callback=None):
             if minimize_callback:
                 minimize_callback()
             return f"Searched for: {query}"
+
+        # ── System Tools ─────────────────────────────────────
 
         elif name == "set_volume":
             level = max(0, min(100, int(args.get("level", 50))))
@@ -291,11 +321,34 @@ v.SetMasterVolumeLevelScalar({level}/100, None)
             cmd = args.get("command", "")
             result = subprocess.run(
                 cmd, shell=True, capture_output=True,
-                text=True, timeout=15,
+                text=True, timeout=15, encoding="utf-8", errors="replace",
                 creationflags=subprocess.CREATE_NO_WINDOW
             )
             out = result.stdout.strip() or result.stderr.strip() or "Done."
             return out[:600]
+
+        elif name == "get_system_info":
+            info_type = args.get("info_type", "").lower()
+            try:
+                import psutil
+                if info_type == "battery":
+                    b = psutil.sensors_battery()
+                    if b:
+                        status = "charging" if b.power_plugged else "discharging"
+                        return f"Battery: {b.percent:.0f}% — {status}"
+                    return "No battery detected."
+                elif info_type == "cpu":
+                    return f"CPU usage: {psutil.cpu_percent(interval=1):.0f}%"
+                elif info_type == "ram":
+                    r = psutil.virtual_memory()
+                    return f"RAM: {r.percent:.0f}% used — {r.available // (1024**2)} MB free of {r.total // (1024**2)} MB"
+                elif info_type == "disk":
+                    d = psutil.disk_usage('/')
+                    return f"Disk: {d.percent:.0f}% used — {d.free // (1024**3)} GB free of {d.total // (1024**3)} GB"
+            except ImportError:
+                return "psutil not installed."
+
+        # ── File Tools ───────────────────────────────────────
 
         elif name == "read_file":
             path = args.get("path", "")
@@ -326,6 +379,8 @@ v.SetMasterVolumeLevelScalar({level}/100, None)
             os.makedirs(path, exist_ok=True)
             return f"Folder created: {path}"
 
+        # ── Input Tools ──────────────────────────────────────
+
         elif name == "type_text":
             text = args.get("text", "")
             pyautogui.sleep(0.3)
@@ -345,28 +400,7 @@ v.SetMasterVolumeLevelScalar({level}/100, None)
                 return f"Browser: {action}"
             return f"Unknown action: {action}"
 
-        elif name == "get_system_info":
-            info_type = args.get("info_type", "").lower()
-            try:
-                import psutil
-                if info_type == "battery":
-                    b = psutil.sensors_battery()
-                    if b:
-                        status = "charging" if b.power_plugged else "discharging"
-                        return f"Battery: {b.percent:.0f}% — {status}"
-                    return "No battery detected."
-                elif info_type == "cpu":
-                    return f"CPU usage: {psutil.cpu_percent(interval=1):.0f}%"
-                elif info_type == "ram":
-                    r = psutil.virtual_memory()
-                    return f"RAM: {r.percent:.0f}% used — {r.available // (1024**2)} MB free of {r.total // (1024**2)} MB"
-                elif info_type == "disk":
-                    d = psutil.disk_usage('/')
-                    return f"Disk: {d.percent:.0f}% used — {d.free // (1024**3)} GB free of {d.total // (1024**3)} GB"
-            except ImportError:
-                return "psutil not installed."
-
-        # ── NEW TOOLS ────────────────────────────────────────────
+        # ── Utility Tools ────────────────────────────────────
 
         elif name == "set_reminder":
             seconds = int(args.get("seconds", 60))
@@ -410,6 +444,8 @@ v.SetMasterVolumeLevelScalar({level}/100, None)
             root.destroy()
             return f"Copied to clipboard: {text[:80]}{'...' if len(text) > 80 else ''}"
 
+        # ── Vision Tool ──────────────────────────────────────
+
         elif name == "screenshot_describe":
             if not _gemini_client or not _gemini_model:
                 return "Vision not available — Gemini client not initialised."
@@ -439,6 +475,8 @@ v.SetMasterVolumeLevelScalar({level}/100, None)
             )
             return response.text.strip()
 
+        # ── Media Control ────────────────────────────────────
+
         elif name == "media_control":
             action = args.get("action", "")
             media_keys = {
@@ -458,74 +496,3 @@ v.SetMasterVolumeLevelScalar({level}/100, None)
         return f"Tool error ({name}): {str(e)}"
 
     return "Tool not recognized."
-
-
-class LeoAgent:
-    def __init__(self, api_key, model_name, system_prompt,
-                 confirm_callback=None, minimize_callback=None):
-        self.client            = genai.Client(api_key=api_key)
-        self.model_name        = model_name
-        self.system_prompt     = system_prompt
-        self.confirm_callback  = confirm_callback
-        self.minimize_callback = minimize_callback
-        self.history           = []
-
-    def run(self, query):
-        self.history.append(types.Content(
-            role="user", parts=[types.Part(text=query)]
-        ))
-
-        messages = [
-            types.Content(role="user",  parts=[types.Part(text=self.system_prompt)]),
-            types.Content(role="model", parts=[types.Part(text="Understood. I am LEO, ready to assist.")]),
-        ] + self.history
-
-        for _ in range(6):
-            response = self.client.models.generate_content(
-                model=self.model_name,
-                contents=messages,
-                config=types.GenerateContentConfig(tools=TOOLS)
-            )
-
-            candidate = response.candidates[0]
-            parts     = candidate.content.parts
-            has_tool_call = any(
-                hasattr(p, 'function_call') and p.function_call for p in parts
-            )
-
-            if not has_tool_call:
-                text = "".join(
-                    p.text for p in parts if hasattr(p, 'text') and p.text
-                ).strip()
-                self.history.append(types.Content(
-                    role="model", parts=[types.Part(text=text)]
-                ))
-                if len(self.history) > 40:
-                    self.history = self.history[-40:]
-                return text
-
-            messages.append(candidate.content)
-
-            tool_results = []
-            for part in parts:
-                if hasattr(part, 'function_call') and part.function_call:
-                    fc     = part.function_call
-                    result = execute_tool(
-                        fc.name,
-                        dict(fc.args),
-                        confirm_callback=self.confirm_callback,
-                        minimize_callback=self.minimize_callback
-                    )
-                    tool_results.append(types.Part(
-                        function_response=types.FunctionResponse(
-                            name=fc.name,
-                            response={"result": result}
-                        )
-                    ))
-
-            messages.append(types.Content(role="user", parts=tool_results))
-
-        return "Agent loop limit reached."
-
-    def clear_memory(self):
-        self.history = []

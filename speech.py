@@ -14,12 +14,15 @@ class HorowaSpeech:
     def __init__(self):
         self._queue      = queue.Queue()
         self._stop_event = threading.Event()
+        self.enabled      = False
         threading.Thread(target=self._worker, daemon=True).start()
 
     # ── Public API ────────────────────────────────────────────
 
     def speak(self, text: str):
         """Queue text for speech. Skips code/error lines."""
+        if not self.enabled:
+            return
         if not text or not text.strip():
             return
         lower = text.lower()
