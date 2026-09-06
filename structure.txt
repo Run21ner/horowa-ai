@@ -1,0 +1,275 @@
+HOROWA AI - Complete Project Structure
+=====================================
+
+horowa/
+│
+├── ENTRY POINT & CORE CONFIG
+├── main.py                    # Application entry point & command pipeline
+├── manager.py                 # Central import manager & file path definitions
+├── design_tokens.py           # Unified color palette & typography constants
+│
+├── core/                      # AI Logic & Provider Management
+│   ├── __init__.py
+│   ├── core.py               # HorowaCore: main AI orchestrator, command routing
+│   └── providers.py          # Provider adapters (Gemini, OpenAI, Anthropic, Ollama)
+│
+├── gui/                       # UI Components (customtkinter based)
+│   ├── __init__.py
+│   ├── main_GUI.py           # HorowaGUI: main window shell & layout manager
+│   ├── chat_panel.py         # ChatPanel: message bubbles, welcome screen, input box
+│   ├── sidebar.py            # Sidebar: chat history navigation & management
+│   ├── models_panel.py       # ModelsPanel: Ollama model pull/delete/management
+│   ├── models_sidebar.py     # ModelSidebarMixin: per-model configuration widget
+│   ├── settings_panel.py     # SettingsPanel: unified settings overlay
+│   ├── download_panel.py     # DownloadPanel: model/engine download manager
+│   └── status_indicator.py   # StatusIndicator: unified status badge (online/offline)
+│
+├── skills/                    # AI Tool Execution & Automation
+│   ├── __init__.py
+│   ├── agent_tools.py        # HorowaAgent (tool-calling loop) + TOOLS/execute_tool registry (merged from old agent.py + tools.py)
+│   └── skills_handler.py     # Skill discovery, loading, and plugin management
+│
+├── SPEECH & INPUT
+├── speech.py                  # HorowaSpeech: TTS engine (pyttsx3/SAPI5 wrapper)
+├── mic_listener.py            # HorowaMic: hotword detection (Vosk/Google Speech Recognition)
+├── voice_mode.py              # VoiceModePanel: full-screen voice UI with animated orb
+│
+├── UI COMPONENTS & ANIMATION
+├── anim_utils.py              # Animation helpers (color lerp, easing functions)
+├── toast.py                   # ToastManager: non-intrusive notification system
+├── walkthrough.py             # SetupWizard: first-run interactive setup (7 steps)
+│
+├── [DEPRECATED - Marked for Removal]
+├── settings.py                # Legacy settings overlays (superseded by gui/settings_panel.py)
+├── mini_gui.py                # Legacy mini sphere window (MiniSphere class unused)
+│
+├── DATA & PERSISTENCE
+├── chats/                     # Chat history storage
+│   └── *.json                 # Auto-titled conversation files (persistent)
+│
+├── CONFIGURATION & MODELS
+├── horowa_engine/             # Portable AI runtime
+│   ├── ollama.exe             # Portable Ollama binary (local LLM inference)
+│   ├── vosk-model/            # Offline speech recognition model (~40 MB)
+│   └── data/                  # Portable model storage directory
+│
+├── skills_plugins/            # User Automation Plugins
+│   └── *.py                   # Custom Python skill files (auto-discovered)
+│
+├── PROJECT FILES
+├── requirements.txt           # Python dependencies (customtkinter, requests, etc.)
+├── downloads_installed.json   # Track downloaded models & engines
+├── README.md                  # Comprehensive feature documentation
+├── structure.txt              # This file
+├── LICENSE                    # MIT License
+└── .gitignore                 # Git ignore patterns
+
+
+FILE RESPONSIBILITIES BY LAYER
+==============================
+
+PRESENTATION LAYER (gui/)
+├── main_GUI.py       → Window layout, tab switching, frame management
+├── chat_panel.py     → Message rendering, input handling, welcome screen
+├── sidebar.py        → Chat history list, navigation
+├── models_panel.py   → Model download/delete UI
+├── models_sidebar.py → Per-model settings (temp, top_p, context, GPU layers)
+├── settings_panel.py → API keys, system prompts, animations, skill management
+├── download_panel.py → Download progress, pause/resume, speed/ETA display
+└── status_indicator.py → Live status badge (Online/Offline/Loading)
+
+APPLICATION LAYER (speech, input, animation)
+├── voice_mode.py     → Full-screen voice panel with animated orb & waveform
+├── speech.py         → Text-to-speech synthesis & playback
+├── mic_listener.py   → Hotword detection & voice capture
+├── toast.py          → Toast notifications & alerts
+├── anim_utils.py     → Animation tweens, color interpolation
+└── walkthrough.py    → First-run setup wizard (API keys, model selection)
+
+BUSINESS LOGIC LAYER (core/ + skills/)
+├── core.py           → Command parsing, provider selection, response handling
+├── providers.py      → API calls to Gemini, OpenAI, Anthropic, Ollama
+├── agent_tools.py    → HorowaAgent tool-calling loop + TOOLS registry & execute_tool()
+└── skills_handler.py → Plugin discovery & execution
+
+DATA LAYER
+├── chats/*.json      → Persistent chat storage
+├── downloads_installed.json → Downloaded model tracking
+└── horowa_engine/    → Portable AI runtime & models
+
+
+KEY FEATURES BY FILE
+====================
+
+Voice & Hotword Detection
+→ mic_listener.py: Vosk/Google SR integration, hotword calibration
+→ walkthrough.py: Multi-sample wake-word training
+
+Text-to-Speech
+→ speech.py: pyttsx3/SAPI5 synthesis, David/Zira voices
+
+Chat UI
+→ chat_panel.py: Message bubbles, role-based colors, message actions
+→ sidebar.py: Chat history, recent chats, quick restore
+
+Model Management
+→ models_panel.py: Pull/delete Ollama models, model list display
+→ models_sidebar.py: Temperature, top_p, top_k, repeat penalty tuning
+→ settings_panel.py: System prompt, context length, GPU layers, CPU threads
+
+AI Providers
+→ providers.py: Gemini, OpenAI (GPT-4o-mini), Claude (Claude 3.5 Sonnet), Ollama
+
+Automation & Tools
+→ agent_tools.py: Tool registry, execute_tool(), HorowaAgent tool-calling loop, user approval gate
+→ skills_handler.py: Load .py plugins from skills_plugins/ folder
+
+Settings & Customization
+→ settings_panel.py: API keys, animation toggles, skill enable/disable
+→ design_tokens.py: Unified colors, fonts, spacing constants
+
+Download Manager
+→ download_panel.py: Pause/resume model downloads, speed/ETA tracking
+→ walkthrough.py: Auto-download Vosk & Ollama on first run
+
+
+STARTUP SEQUENCE
+================
+
+1. main.py → Initializes HorowaGUI
+2. manager.py → Loads file paths & config
+3. walkthrough.py → First-run wizard (if needed)
+4. HorowaGUI.__init__() → Creates tabs (Chat, Voice, Models, Settings)
+5. chat_panel.py → Welcome screen
+6. voice_mode.py → Voice UI (if activated)
+7. mic_listener.py → Hotword listening (if enabled)
+
+On message send:
+→ core.py → Provider selection
+→ providers.py → API call to chosen provider
+→ speech.py → TTS of response
+→ chat_panel.py → Append assistant bubble
+
+On voice command:
+→ agent_tools.py (HorowaAgent) → Tool selection from response
+→ agent_tools.py (execute_tool) → Execute selected tool
+→ skills_handler.py → Load & run plugin if needed
+→ Return result to HorowaAgent
+
+
+DEAD/DEPRECATED FILES
+====================
+
+settings.py          → Superseded by gui/settings_panel.py (mark for deletion)
+mini_gui.py          → MiniSphere class unused (mark for deletion)
+walkthrough.py       → Still called by main.py (refactoring deferred)
+
+
+REFACTORING ROADMAP
+===================
+
+Phase 1: File Cleanup
+├── Delete settings.py (after confirming gui/settings_panel.py covers all settings)
+├── Delete mini_gui.py (MiniSphere class is not used)
+└── Refactor walkthrough.py (break into smaller modules)
+
+Phase 2: Module Splitting (In Progress)
+├── models_panel.py → Split sidebar logic into models_sidebar.py ✓ (pending completion)
+├── chat_panel.py → Extract welcome screen logic (queued)
+└── settings_panel.py → Extract skill management panel (queued)
+
+Phase 3: Architecture Cleanup
+├── Consolidate animation helpers (anim_utils.py)
+├── Unify notification system (toast.py + status_indicator.py)
+└── Extract provider logic into separate files (gemini.py, openai.py, etc.)
+
+
+DEPENDENCIES SUMMARY
+====================
+
+GUI Framework
+→ customtkinter: Modern desktop UI with dark theme support
+
+AI Providers
+→ google-generativeai: Gemini integration
+→ openai: ChatGPT/GPT-4o-mini integration
+→ anthropic: Claude integration
+→ Ollama: Local LLM inference (portable binary)
+
+Speech
+→ pyttsx3: Text-to-speech
+→ SpeechRecognition: Google Speech Recognition fallback
+→ vosk: Offline hotword detection (~40 MB model)
+→ pyaudio: Microphone input
+
+Automation & System
+→ requests: HTTP client
+→ psutil: System info (CPU, RAM, battery, disk)
+→ pydub: Audio processing
+→ pillow: Image handling
+
+See requirements.txt for full list with versions.
+
+
+NOTES FOR DEVELOPERS
+====================
+
+1. All color/font constants → design_tokens.py (no magic strings in UI files)
+2. New tools → Add to TOOLS dict in agent_tools.py, add to NEEDS_APPROVAL if sensitive
+3. New skills → Place .py in skills_plugins/, auto-discovered by skills_handler.py
+4. Animation tweens → Use anim_utils.py helpers (color_lerp, ease_in_out, etc.)
+5. Storage → Use manager.py paths (CHATS_DIR, CONFIG_DIR, etc.)
+6. Settings → Store in settings_panel.py, sync to config.json on save
+7. Toast alerts → Use toast.py ToastManager for all user notifications
+8. Status updates → Use StatusIndicator widget for Online/Offline/Loading states
+
+
+FILE CONTEXT (what each file does)
+===================================
+
+main.py            — App entry point. Wires GUI callbacks to HorowaCore, starts the
+                      portable Ollama process, handles the input→response pipeline.
+manager.py          — Central paths/config/chat-persistence helpers + lazy module loader
+                      used to avoid circular imports across gui/core/skills.
+design_tokens.py    — Single source of truth for colors, fonts, spacing, radius, breakpoints.
+
+core/__init__.py    — Re-exports HorowaCore and provider classes for `from core import ...`.
+core/core.py        — HorowaCore: reads config, owns speech/mic, fast-path command regexes,
+                      routes chat to the online provider or local Ollama streaming.
+core/providers.py   — GeminiProvider (with tool-calling agent), OpenAIProvider,
+                      AnthropicProvider — each wraps one API's chat + model-listing calls.
+
+gui/__init__.py     — Re-exports the main GUI panel classes.
+gui/main_GUI.py     — HorowaGUI: top-level window shell, header bar, panel switching,
+                      chat management, voice-mode enter/exit.
+gui/chat_panel.py   — Message bubble rendering, streaming typewriter effect, welcome
+                      screen toggle, message canvas/scrolling.
+gui/chat_box.py     — The fixed-height pill input row (textbox + send button).
+gui/welcome_screen.py — Greeting, quick actions, recent chats shown before any messages.
+gui/sidebar.py      — Left icon/nav sidebar: Chat/Voice/Models/Settings, chat history list.
+gui/models_panel.py — Local Ollama model list, pull/register/HuggingFace GGUF import.
+gui/models_sidebar.py — Right-side per-model config sidebar (mixed into ModelsPanel).
+gui/settings_panel.py — Searchable settings page: system prompt, API keys, voice engine
+                      downloads, skills management, animation toggles.
+gui/download_panel.py — Popover download manager (pause/resume/cancel, installed list).
+gui/controls.py     — Mic/speaker/hotword toggle pills used in Voice Mode.
+gui/visualizer.py   — Animated orb + waveform canvas renderer for Voice Mode.
+
+skills/__init__.py  — Re-exports TOOLS, execute_tool, HorowaAgent, skill discovery helpers.
+skills/agent_tools.py — Tool registry (TOOLS/NEEDS_APPROVAL), execute_tool(), and
+                      HorowaAgent (Gemini tool-calling loop). Merged from old agent.py + tools.py.
+skills/skills_handler.py — Discovers .py skill plugins, builds Gemini tool schemas,
+                      enables/disables skills, executes a skill by name.
+
+voice_mode.py       — VoiceModePanel: full-screen orb + transcript UI for voice conversations.
+speech.py           — HorowaSpeech: threaded pyttsx3/SAPI5 text-to-speech queue.
+mic_listener.py      — HorowaMic: Vosk (offline) or Google SR (fallback) hotword + command capture.
+toast.py            — ToastManager: bottom-right stacking notification cards.
+status_indicator.py — Small reusable dot+label status widget (Ready/Listening/Error/etc).
+anim_utils.py        — Shared color-lerp/easing animation helpers (hover, fade, slide-in).
+
+requirements.txt    — Python dependencies.
+README.md            — Feature overview and setup instructions.
+structure.txt        — This file.
+LICENSE               — MIT license.
+.gitignore            — Ignore rules (env, caches, secrets, build artifacts).
