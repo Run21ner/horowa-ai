@@ -1,0 +1,128 @@
+/* theme.css — color palette & typography (mirrors design_tokens.py) */
+
+:root {
+  /* Colors - Mirrored from design_tokens.py */
+  --bg: #0B0D10;
+  --surface: #111317;
+  --surface-2: #171A20;
+  --surface-3: #1c202a;
+  --border: #252A33;
+  --border-2: #323847;
+
+  --accent: #00D9FF;
+  --accent-dim: #0a5c66;
+  --secondary: #4F8CFF;
+  --green: #22C55E;
+  --orange: #F59E0B;
+  --red: #EF4444;
+  --purple: #a855f7;
+
+  --text-hi: #FFFFFF;
+  --text-med: #B8BEC7;
+  --text-low: #6B7280;
+
+  --user-bubble: #12384a;
+  --ai-bubble: #171A20;
+  --system-bubble: #1c202a;
+
+  /* Typography */
+  --font-ui: "Segoe UI", Inter, Arial, sans-serif;
+  --font-mono: "Cascadia Code", Consolas, "Courier New", monospace;
+
+  /* Spacing scale */
+  --sp-xs: 4px;
+  --sp-sm: 8px;
+  --sp-md: 12px;
+  --sp-lg: 16px;
+  --sp-xl: 24px;
+  --sp-xxl: 32px;
+
+  /* Radius scale */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 20px;
+
+  /* Breakpoints */
+  --bp-compact: 760px;
+  --bp-regular: 1100px;
+  --bp-wide: 1400px;
+
+  --min-width: 860px;
+  --min-height: 560px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text-hi);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  height: 100%;
+  overflow: hidden;
+}
+
+h1, h2, h3, h4 {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  color: var(--text-hi);
+}
+
+p {
+  margin: 0;
+}
+
+button {
+  font-family: var(--font-ui);
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+
+input, textarea, select {
+  font-family: var(--font-ui);
+  color: var(--text-hi);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--border-2);
+}
+
+.card {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+}
+
+.section-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--border-2);
+  text-transform: none;
+}
+
+.status-text {
+  font-size: 10px;
+  color: var(--text-med);
+}

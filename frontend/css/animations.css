@@ -1,0 +1,243 @@
+/* animations.css — hover fades, typewriter, slide-in, spinners, pulse */
+
+/* ── Generic transitions ─────────────────────────────── */
+
+.nav-item, .icon-btn, .quick-action, .toggle-pill,
+.primary-btn, .ghost-btn, .danger-btn, .new-chat-btn,
+.download-card, .installed-row, .model-card, .settings-card,
+.prompt-card, .recent-row {
+  transition: background-color 160ms ease-out, border-color 160ms ease-out,
+              color 160ms ease-out;
+}
+
+/* ── Message bubble fade-in ──────────────────────────── */
+
+@keyframes bubble-fade-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.bubble-row.fade-in {
+  animation: bubble-fade-in 180ms ease-out;
+}
+
+/* ── Typewriter caret ─────────────────────────────────── */
+
+@keyframes caret-blink {
+  0%, 49%  { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+.typing-caret {
+  display: inline-block;
+  width: 2px;
+  margin-left: 1px;
+  animation: caret-blink 900ms step-end infinite;
+  color: var(--accent);
+}
+
+/* ── Thinking dots ────────────────────────────────────── */
+
+.thinking-indicator {
+  height: 24px;
+  padding: 0 var(--sp-xl);
+  font-size: 10px;
+  color: var(--text-low);
+  display: flex;
+  align-items: center;
+}
+.thinking-indicator .dots::after {
+  content: "";
+  animation: thinking-dots 1.1s steps(4, end) infinite;
+}
+@keyframes thinking-dots {
+  0%   { content: ""; }
+  25%  { content: "."; }
+  50%  { content: ".."; }
+  75%  { content: "..."; }
+  100% { content: ""; }
+}
+
+/* ── Slide-in (panels, toasts, dialogs) ──────────────── */
+
+@keyframes slide-in-right {
+  from { transform: translateX(16px); opacity: 0; }
+  to   { transform: translateX(0); opacity: 1; }
+}
+.slide-in-right {
+  animation: slide-in-right 180ms ease-out;
+}
+
+@keyframes slide-up-in {
+  from { transform: translateY(14px); opacity: 0.15; }
+  to   { transform: translateY(0); opacity: 1; }
+}
+.slide-up-in {
+  animation: slide-up-in 220ms ease-out;
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+.fade-in-anim {
+  animation: fade-in 160ms ease-out;
+}
+
+/* ── Sidebar width ────────────────────────────────────── */
+
+.sidebar {
+  transition: width 160ms ease-out;
+}
+
+/* ── Button press feel ────────────────────────────────── */
+
+button:active {
+  transform: scale(0.97);
+}
+
+/* ── Spinner ──────────────────────────────────────────── */
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+.spinner {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 700ms linear infinite;
+}
+
+/* ── Status dot pulse ─────────────────────────────────── */
+
+@keyframes pulse-scale {
+  0%, 100% { transform: scale(1);   opacity: 1;   }
+  50%      { transform: scale(1.3); opacity: 0.65; }
+}
+.status-dot.pulse {
+  animation: pulse-scale 1.1s ease-in-out infinite;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25%      { transform: translateX(-2px); }
+  75%      { transform: translateX(2px); }
+}
+.status-dot.shake {
+  animation: shake 500ms ease-in-out infinite;
+}
+
+/* ── Toast slide + auto-dismiss fade ─────────────────── */
+
+@keyframes toast-in {
+  from { transform: translateY(24px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+.toast {
+  animation: toast-in 180ms ease-out;
+}
+.toast.dismissing {
+  animation: fade-in 150ms ease-out reverse;
+}
+
+/* ── Hover glow (chat input pill, subtle) ─────────────── */
+
+.chat-input-row {
+  transition: border-color 160ms ease-out;
+}
+.chat-input-row:focus-within {
+  border-color: var(--accent);
+}
+
+:root { --ease: cubic-bezier(.22, 1, .36, 1); }
+
+/* Panel switch */
+.panel.active { animation: panel-in 240ms var(--ease); }
+@keyframes panel-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* Staggered welcome content */
+.welcome-screen > * { animation: rise 420ms var(--ease) both; }
+.welcome-screen > *:nth-child(1) { animation-delay: 40ms; }
+.welcome-screen > *:nth-child(2) { animation-delay: 90ms; }
+.welcome-screen > *:nth-child(3) { animation-delay: 140ms; }
+.welcome-screen > *:nth-child(4) { animation-delay: 190ms; }
+.welcome-screen > *:nth-child(5) { animation-delay: 240ms; }
+.welcome-screen > *:nth-child(n+6) { animation-delay: 290ms; }
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* Message bubbles: slide from their own side */
+.bubble-row.user.fade-in { animation: msg-right 260ms var(--ease); }
+.bubble-row.assistant.fade-in { animation: msg-left 260ms var(--ease); }
+@keyframes msg-right { from { opacity: 0; transform: translateX(14px) scale(.98); } to { opacity: 1; transform: none; } }
+@keyframes msg-left  { from { opacity: 0; transform: translateX(-14px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* Lift on hover */
+.prompt-card, .model-card, .settings-card, .quick-action {
+  transition: transform 180ms var(--ease), background-color 160ms, border-color 160ms, box-shadow 180ms;
+}
+.prompt-card:hover, .quick-action:hover { transform: translateY(-2px); box-shadow: 0 8px 20px rgba(0,0,0,.35); }
+.model-card:hover { transform: translateY(-1px); }
+.prompt-card:active, .quick-action:active { transform: translateY(0) scale(.98); }
+
+/* Send button */
+.chat-composer .send-btn { transition: transform 160ms var(--ease), box-shadow 160ms, opacity 120ms; }
+.chat-composer .send-btn:hover { transform: scale(1.06); box-shadow: 0 0 16px rgba(0,217,255,.45); }
+
+/* Composer glow on focus */
+.chat-composer { transition: box-shadow 260ms var(--ease), border-color 200ms; }
+.chat-composer:focus-within {
+  box-shadow: 0 0 0 1px var(--accent), 0 0 28px rgba(0,217,255,.18);
+}
+
+/* Menus and popovers */
+.model-picker-panel.open, .plus-menu.open, .downloads-panel.open { animation: pop 180ms var(--ease); transform-origin: bottom right; }
+.plus-menu.open { transform-origin: bottom left; }
+@keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.96); } to { opacity: 1; transform: none; } }
+
+/* Modal */
+.modal-overlay-anim { animation: fade-in 160ms ease-out; }
+
+/* Sidebar nav: active indicator bar */
+.nav-item { position: relative; }
+.nav-item::before {
+  content: ""; position: absolute; left: 0; top: 50%; width: 3px; height: 0;
+  background: var(--accent); border-radius: 2px; transform: translateY(-50%);
+  transition: height 200ms var(--ease);
+}
+.nav-item.active::before { height: 18px; }
+.nav-item .icon { transition: transform 180ms var(--ease); }
+.nav-item:hover .icon { transform: scale(1.12); }
+
+/* Chip pop-in */
+.chip { animation: pop 200ms var(--ease); }
+
+/* Tool panel expand */
+.tool-panel-body { animation: rise 200ms var(--ease); }
+
+/* Thinking indicator: soft pulse */
+.thinking-indicator .dots { animation: breathe 1.6s ease-in-out infinite; }
+@keyframes breathe { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+
+/* Toasts */
+.toast { animation: toast-in2 260ms var(--ease); }
+@keyframes toast-in2 { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Progress fill shimmer */
+.progress-fill:not(.done):not(.error) {
+  background-image: linear-gradient(90deg, transparent, rgba(255,255,255,.28), transparent);
+  background-size: 200% 100%; background-color: var(--accent);
+  animation: shimmer 1.4s linear infinite;
+}
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* Switches: springy knob */
+.switch::after { transition: left 200ms var(--ease); }
+
+/* Settings kill-switch and accessibility */
+body.no-anim *, body.no-anim *::before, body.no-anim *::after {
+  animation: none !important; transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -1,0 +1,86 @@
+/* responsive.css — breakpoints (mirrors design_tokens.py BP_* constants) */
+
+/* BP_COMPACT = 760px — collapse sidebar to icon-rail, stack panels */
+@media (max-width: 760px) {
+  .app-root {
+    grid-template-columns: 56px 1fr;
+  }
+  .sidebar .label,
+  .sidebar .chat-history {
+    display: none;
+  }
+  .sidebar .nav-item {
+    justify-content: center;
+  }
+  .new-chat-btn .label {
+    display: none;
+  }
+  .new-chat-btn {
+    width: 40px;
+    padding: 0;
+  }
+
+  .header-bar {
+    padding: 0 var(--sp-md);
+  }
+  .panel-title {
+    font-size: 15px;
+  }
+
+  .bubble {
+    max-width: 85%;
+  }
+
+  .voice-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  .settings-scroll,
+  .panel-header {
+    padding-left: var(--sp-md);
+    padding-right: var(--sp-md);
+  }
+
+  .downloads-panel {
+    width: calc(100vw - 24px);
+    right: 12px;
+  }
+}
+
+/* BP_REGULAR = 1100px — standard two-pane layouts (default; no override needed) */
+@media (min-width: 761px) and (max-width: 1100px) {
+  .bubble {
+    max-width: 75%;
+  }
+}
+
+/* BP_WIDE = 1400px — extra side padding / wider chat column */
+@media (min-width: 1400px) {
+  .welcome-screen,
+  .message-canvas {
+    max-width: 900px;
+    margin: 0 auto;
+    width: 100%;
+  }
+  .chat-input-row {
+    max-width: 900px;
+    margin: 0 auto;
+  }
+  .input-hint {
+    max-width: 900px;
+    margin: 0 auto;
+  }
+}
+
+/* Very narrow fallback — below MIN_WIDTH the app still needs to scroll
+   rather than clip, since the desktop app enforces a minsize but a
+   browser window may not. */
+@media (max-width: 480px) {
+  html, body {
+    overflow: auto;
+  }
+  .app-root {
+    min-width: 0;
+  }
+}

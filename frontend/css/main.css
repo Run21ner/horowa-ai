@@ -1,0 +1,347 @@
+/* main.css — layout grid: title bar atop sidebar | content */
+
+.app-root {
+  display: grid;
+  grid-template-rows: 30px 1fr; /* Title bar (fixed) and Main area (fills) */
+  grid-template-columns: 240px 1fr;
+  height: 100vh;
+  min-width: var(--min-width);
+  min-height: var(--min-height);
+  transition: grid-template-columns 160ms ease-out;
+  background: var(--bg);
+}
+
+.app-root.sidebar-collapsed {
+  grid-template-columns: 56px 1fr;
+}
+
+/* ── Title Bar ─────────────────────────────────────────── */
+
+.app-title-bar {
+  grid-row: 1;
+  grid-column: 1 / span 2; /* Spans across sidebar and content */
+  height: 30px;
+  background: var(--surface);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 0 var(--sp-sm);
+  user-select: none;
+  border-bottom: 1px solid var(--border);
+  box-sizing: border-box;
+  cursor: default;
+}
+
+.title-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.app-icon {
+  color: var(--text-hi);
+  font-size: 14px;
+}
+
+.app-name {
+  color: var(--text-hi);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.title-bar-controls {
+  display: flex;
+  align-items: center;
+  gap: 0;
+}
+
+.window-ctrl {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: var(--text-med);
+  font-size: 14px;
+  cursor: default;
+  transition: background 160ms;
+  border-radius: 0;
+}
+
+.window-ctrl:hover {
+  background: var(--surface-2);
+}
+
+.window-ctrl.close-ctrl:hover {
+  background: var(--red);
+  color: white;
+}
+
+/* ── Sidebar ─────────────────────────────────────────── */
+
+.sidebar {
+  grid-row: 2; /* Starts below title bar */
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.sidebar-top {
+  display: flex;
+  padding: var(--sp-md) var(--sp-sm) 4px;
+}
+
+.icon-btn {
+  width: 40px;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--r-sm);
+  color: var(--text-med);
+  font-size: 15px;
+}
+.icon-btn:hover {
+  background: var(--surface-2);
+}
+
+.new-chat-btn {
+  margin: 0 var(--sp-sm) var(--sp-sm);
+  height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: 15px;
+}
+.new-chat-btn:hover {
+  background: var(--border);
+}
+
+.sidebar-nav {
+  display: flex;
+  flex-direction: column;
+  padding: 0 var(--sp-sm);
+  gap: 3px;
+}
+
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-sm);
+  height: 40px;
+  padding: 0 var(--sp-sm);
+  border-radius: var(--r-sm);
+  color: var(--text-med);
+  font-size: 12px;
+  text-align: left;
+}
+.nav-item .icon {
+  font-size: 16px;
+  width: 22px;
+  text-align: center;
+}
+.nav-item:hover {
+  background: var(--surface-2);
+}
+.nav-item.active {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+.nav-item.active .icon {
+  color: var(--accent);
+}
+
+.chat-history {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--sp-sm) 4px;
+  margin-top: var(--sp-sm);
+}
+
+.resource-usage {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--sp-sm);
+  border-top: 1px solid var(--border);
+}
+.sidebar.collapsed .resource-usage { display: none; }
+
+.resource-pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  font-size: 10px;
+  color: var(--text-med);
+}
+
+/* Collapsed state: hide labels, chat history */
+.sidebar.collapsed .label,
+.sidebar.collapsed .chat-history {
+  display: none;
+}
+.sidebar.collapsed .nav-item {
+  justify-content: center;
+}
+
+/* ── Content host ────────────────────────────────────── */
+
+.content-host {
+  grid-row: 2;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.header-bar {
+  height: 60px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--sp-xl);
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-title {
+  font-size: 18px;
+  letter-spacing: 0.2px;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-md);
+}
+
+.header-right .icon-btn {
+  width: 36px;
+  height: 36px;
+}
+
+.mode-badge {
+  height: 36px;
+  min-width: 112px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 var(--sp-md);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  color: var(--text-med);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+}
+.mode-badge.online {
+  color: var(--green);
+  border-color: var(--green);
+}
+.mode-badge.processing {
+  color: var(--orange);
+  border-color: var(--orange);
+}
+
+.panel-stack {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.panel {
+  display: none;
+  height: 100%;
+  flex-direction: column;
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+}
+
+#panel-chat {
+  overflow: hidden;
+  padding-bottom: 0;
+}
+
+#panel-chat .welcome-screen {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  width: 100%;
+  padding-bottom: 170px; /* clear the composer */
+}
+
+#panel-chat .message-canvas {
+  padding-bottom: 170px;
+}
+
+#message-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+/* Center top greeting block */
+/* Welcome screen container spacing */
+.welcome-screen {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 40px 24px 20px;
+}
+
+/* Header & Subtitle spacing */
+#greeting-text {
+  text-align: center;
+  font-size: 2.25rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.welcome-screen .subtitle {
+  text-align: center;
+  font-size: 1rem;
+  margin-bottom: 28px;
+}
+
+/* Action buttons row */
+.welcome-screen .quick-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 48px;
+}
+
+.welcome-screen .quick-action {
+  padding: 10px 20px;
+}
+
+/* Section label before prompt grid */
+.welcome-screen .section-label {
+  margin-top: 16px;
+  margin-bottom: 16px;
+}
+
+.panel.active {
+  display: flex;
+}

@@ -1,0 +1,220 @@
+HOROWA AI - Complete Project Structure
+=====================================
+
+horowa/
+├── main.py                      # PyWebView desktop wrapper
+├── requirements.txt             # FastAPI + PyWebView + pyyaml
+├── manager.py                   # Central paths/config/chat-persistence + lazy module loader
+├── design_tokens.py             # UNCHANGED (source for CSS/JS mirrors)
+│
+├── core/
+│   ├── __init__.py
+│   ├── core.py                  # HorowaCore — command routing, per-model online config,
+│   │                             # static context (me.md/memory.md) injection via extra_context
+│   ├── providers.py             # Gemini/OpenAI/Anthropic/Ollama adapters
+│   ├── agent_tools.py           # HorowaAgent + TOOLS registry + execute_tool() + save_memory
+│   ├── skills_handler.py        # Discovers tools/*.py, builds tool schemas, approval gating
+│   └── md_skills.py             # SKILL.md discovery/parsing — prompt-injected instructions,
+│                                 # separate mechanism from skills_handler.py's callable tools
+│
+├── tools/                       # User + built-in callable tool plugins (renamed from skills_plugins/)
+│   └── *.py                     # e.g. write_file.py, execute_shell_command.py, search_web.py
+│
+├── skills_md/                   # NEW — markdown skill definitions (Claude-Code style)
+│   └── <skill-name>/
+│       └── SKILL.md             # YAML frontmatter (name, description, keywords) + instructions body
+│
+├── speech.py                    # UNCHANGED
+├── mic_listener.py              # UNCHANGED
+│
+├── backend/                     # FastAPI server + WebSocket
+│   ├── __init__.py
+│   ├── app.py                   # FastAPI app + socketio server + route setup
+│   ├── api_chat.py               # /api/chat, /api/stream
+│   ├── api_models.py            # /api/models/* (local pull/select/config) +
+│   │                             # /api/models/online/{provider}/{model}/config (per-online-model)
+│   ├── api_settings.py          # /api/settings/*, /api/skills/*, /api/skills/md/*
+│   ├── api_downloads.py         # /api/downloads/*
+│   ├── api_stt.py               # /api/stt/* (dictation transcription)
+│   ├── ws_handlers.py           # Socket events + on_confirm_request (blocking approval round-trip
+│   │                             # via threading.Event + confirm_response socket event)
+│   ├── download_job.py          # Resumable/pausable download job
+│   └── state.py                 # Shared backend state (core_ref, config, sio, loop)
+│
+├── frontend/
+│   ├── index.html               # Main app shell — model-picker dropdown replaces old mode badge,
+│   │                             # sidebar resource-usage block, vendor scripts
+│   │
+│   ├── css/
+│   │   ├── main.css             # Layout grid, sidebar, resource-usage block
+│   │   ├── theme.css            # Colors + typography (mirrors design_tokens.py)
+│   │   ├── components.css       # Buttons/cards/bubbles/forms + model-picker-panel +
+│   │   │                         # markdown rendering styles (pre/code/lists/links in bubbles)
+│   │   ├── animations.css       # Hover fades, transitions, spinners
+│   │   └── responsive.css       # Breakpoints (BP_COMPACT/REGULAR/WIDE)
+│   │
+│   ├── js/
+│   │   ├── app.js               # Init, panel routing, confirm_request modal wiring, downloads
+│   │   ├── api.js               # Fetch wrappers incl. online model config + system stats
+│   │   ├── state.js             # Client-side state
+│   │   ├── websocket.js         # Socket connection + event routing (incl. confirm_response)
+│   │   ├── visualizer.js        # Animated orb + waveform Canvas renderer
+│   │   ├── utils.js             # Helpers (color, formatting, easing)
+│   │   │
+│   │   ├── vendor/              # NEW — vendored offline-safe libs (no CDN dependency)
+│   │   │   ├── marked.min.js    # Markdown parser
+│   │   │   └── purify.min.js    # DOMPurify — sanitizes AI-output HTML before innerHTML
+│   │   │
+│   │   ├── panels/
+│   │   │   ├── chat.js          # Bubbles, streaming, welcome screen, dictation
+│   │   │   ├── sidebar.js       # Nav, chat history, resource-usage polling (_pollResources)
+│   │   │   ├── models.js        # Local/Cloud tab switcher, pull/select/delete, per-model config
+│   │   │   ├── model-picker.js  # NEW — header dropdown: quick-switch local/cloud active model
+│   │   │   ├── settings.js      # API keys, animations, skills (.py + .md), hotword training
+│   │   │   └── voice-mode.js    # Voice panel, orb canvas, controls
+│   │   │
+│   │   └── components/
+│   │       ├── message-bubble.js   # Renders assistant bubbles as sanitized markdown (marked+DOMPurify);
+│   │       │                        # user bubbles stay plain text
+│   │       ├── toast.js            # Toast notifications
+│   │       ├── modal.js            # Dialogs (confirm/prompt) — also handles confirm_request approval UI
+│   │       └── progress-bar.js     # Download progress
+│   │
+│   └── assets/
+│       └── fonts/
+│
+├── horowa_engine/                # Portable Ollama + Vosk (unchanged)
+│   ├── ollama.exe
+│   ├── vosk-model/
+│   └── data/
+│
+memory/  (%LOCALAPPDATA%\Horowa\memory\)  # NEW — outside repo, user data dir
+├── me.md                         # User-authored static context, always loaded, user-edit only
+└── memory.md                     # AI-appended facts via save_memory tool (approval-gated)
+
+
+FILE RESPONSIBILITIES BY LAYER
+==============================
+
+PRESENTATION LAYER (frontend/js/panels + components)
+├── chat.js            → Message rendering (markdown for AI), input, welcome screen
+├── sidebar.js         → Nav, chat history, resource usage (CPU/RAM pills, hides when collapsed)
+├── models.js          → Local/Cloud tabs, pull/delete, per-model + per-online-model config forms
+├── model-picker.js    → Quick model-switch dropdown (replaces old ONLINE/OFFLINE badge)
+├── settings.js        → API keys, animations, .py tool management, .md skill management
+└── message-bubble.js  → Sanitized markdown rendering for assistant messages
+
+APPLICATION LAYER
+├── voice_mode.py / voice-mode.js  → Full-screen voice UI
+├── speech.py, mic_listener.py     → TTS / hotword detection
+├── toast.py, toast.js             → Notifications
+└── walkthrough.py                 → First-run wizard (DEFAULT_CONFIG: skills_dir now "tools")
+
+BUSINESS LOGIC LAYER (core/ + tools/)
+├── core.py             → Command routing, per-model + per-online-model system prompts,
+│                          static context (me.md/memory.md) passed as extra_context (not mutated
+│                          into provider.system_prompt)
+├── providers.py         → Provider adapters
+├── agent_tools.py        → TOOLS registry, execute_tool(), save_memory, HorowaAgent tool loop
+├── skills_handler.py     → Discovers tools/*.py (callable, code-based, approval-gated)
+└── md_skills.py          → Discovers skills_md/*/SKILL.md (prompt-injected instructions,
+                             triggered by /slash-command or keyword match — NOT callable tools)
+
+DATA LAYER
+├── chats/*.json                    → Persistent chat storage
+├── config/config.json              → App config incl. model_configs, online_model_configs
+├── memory/me.md, memory/memory.md  → Static AI context
+└── downloads_installed.json        → Downloaded model tracking
+
+
+KEY ARCHITECTURAL NOTES
+========================
+
+Tool Approval Gate (fixed)
+→ ws_handlers.py: on_confirm_request() now blocks on threading.Event, waits for the
+  frontend's confirm_response socket event (60s timeout → deny). Previously always
+  returned False immediately, causing every approval-gated tool to silently "cancel."
+
+Skills vs Tools — two distinct systems, do not conflate
+→ tools/*.py            = callable functions the AI invokes via function-calling
+                           (write_file, execute_shell_command, search_web, ...)
+→ skills_md/*/SKILL.md  = markdown instructions injected into the prompt on
+                           /slash-command or keyword match, never executed as code
+
+Per-model configuration (now symmetric)
+→ Local (Ollama):  model_configs[model_name]        — existing, unchanged
+→ Cloud (online):  online_model_configs["provider:model"] — NEW, mirrors local shape
+→ Removed: dead global "system_prompt" key (walkthrough.py DEFAULT_CONFIG / core.py) —
+  was an unused fallback-of-a-fallback; online_system_prompt remains as the
+  default for online models with no per-model override yet.
+
+Markdown rendering
+→ Assistant messages only; user messages stay plain text.
+→ marked.js + DOMPurify vendored locally (frontend/js/vendor/) — NOT loaded via CDN,
+  since the app must render correctly in fully offline (Ollama-only) mode.
+
+See requirements.txt for full dependency list.
+
+
+NOTES FOR DEVELOPERS
+====================
+
+1. All color/font constants → design_tokens.py (no magic strings in UI files)
+2. New tools → Add to TOOLS dict in core/agent_tools.py, add to NEEDS_APPROVAL if sensitive
+3. New tools → Place .py in tools/, auto-discovered by core/skills_handler.py
+4. Animation tweens → Use anim_utils.py helpers (color_lerp, ease_in_out, etc.)
+5. Storage → Use manager.py paths (CHATS_DIR, CONFIG_DIR, etc.)
+6. Settings → Store in settings_panel.py, sync to config.json on save
+7. Toast alerts → Use toast.py ToastManager for all user notifications
+8. Status updates → Use StatusIndicator widget for Online/Offline/Loading states
+
+
+FILE CONTEXT (what each file does)
+===================================
+
+main.py            — App entry point. Wires GUI callbacks to HorowaCore, starts the
+                      portable Ollama process, handles the input→response pipeline.
+manager.py          — Central paths/config/chat-persistence helpers + lazy module loader
+                      used to avoid circular imports across gui/core/skills.
+design_tokens.py    — Single source of truth for colors, fonts, spacing, radius, breakpoints.
+
+core/__init__.py    — Re-exports HorowaCore and provider classes for `from core import ...`.
+core/core.py        — HorowaCore: reads config, owns speech/mic, fast-path command regexes,
+                      routes chat to the online provider or local Ollama streaming.
+core/providers.py   — GeminiProvider (with tool-calling agent), OpenAIProvider,
+                      AnthropicProvider — each wraps one API's chat + model-listing calls.
+
+gui/__init__.py     — Re-exports the main GUI panel classes.
+gui/main_GUI.py     — HorowaGUI: top-level window shell, header bar, panel switching,
+                      chat management, voice-mode enter/exit.
+gui/chat_panel.py   — Message bubble rendering, streaming typewriter effect, welcome
+                      screen toggle, message canvas/scrolling.
+gui/chat_box.py     — The fixed-height pill input row (textbox + send button).
+gui/welcome_screen.py — Greeting, quick actions, recent chats shown before any messages.
+gui/sidebar.py      — Left icon/nav sidebar: Chat/Voice/Models/Settings, chat history list.
+gui/models_panel.py — Local Ollama model list, pull/register/HuggingFace GGUF import.
+gui/models_sidebar.py — Right-side per-model config sidebar (mixed into ModelsPanel).
+gui/settings_panel.py — Searchable settings page: system prompt, API keys, voice engine
+                      downloads, skills management, animation toggles.
+gui/download_panel.py — Popover download manager (pause/resume/cancel, installed list).
+gui/controls.py     — Mic/speaker/hotword toggle pills used in Voice Mode.
+gui/visualizer.py   — Animated orb + waveform canvas renderer for Voice Mode.
+
+core/__init__.py    — Re-exports provider, tool registry, agent, and skill discovery APIs.
+core/agent_tools.py — Tool registry (TOOLS/NEEDS_APPROVAL), execute_tool(), and
+                      HorowaAgent (Gemini tool-calling loop). Merged from old agent.py + tools.py.
+core/skills_handler.py — Discovers .py skill plugins, builds Gemini tool schemas,
+                      enables/disables skills, executes a skill by name.
+
+voice_mode.py       — VoiceModePanel: full-screen orb + transcript UI for voice conversations.
+speech.py           — HorowaSpeech: threaded pyttsx3/SAPI5 text-to-speech queue.
+mic_listener.py      — HorowaMic: Vosk (offline) or Google SR (fallback) hotword + command capture.
+toast.py            — ToastManager: bottom-right stacking notification cards.
+status_indicator.py — Small reusable dot+label status widget (Ready/Listening/Error/etc).
+anim_utils.py        — Shared color-lerp/easing animation helpers (hover, fade, slide-in).
+
+requirements.txt    — Python dependencies.
+README.md            — Feature overview and setup instructions.
+structure.txt        — This file.
+LICENSE               — MIT license.
+.gitignore            — Ignore rules (env, caches, secrets, build artifacts).

@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HOROWA AI</title>
+<link rel="stylesheet" href="css/theme.css">
+<link rel="stylesheet" href="css/main.css">
+<link rel="stylesheet" href="css/components.css">
+<link rel="stylesheet" href="css/animations.css">
+<link rel="stylesheet" href="css/responsive.css">
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+</head>
+<body>
+
+<div id="app-root" class="app-root">
+
+  <!-- ── Title Bar ─────────────────────────────────────────── -->
+  <div class="app-title-bar">
+    <div class="title-bar-left">
+      <span class="app-icon">◈</span>
+      <span class="app-name">HOROWA AI</span>
+    </div>
+    <div class="title-bar-controls">
+      <button class="window-ctrl" title="Minimize">─</button>
+      <button class="window-ctrl" title="Maximize">□</button>
+      <button class="window-ctrl close-ctrl" title="Close">✕</button>
+    </div>
+  </div>
+
+  <!-- ── Sidebar ─────────────────────────────────────────── -->
+  <aside id="sidebar" class="sidebar expanded">
+    <div class="sidebar-top">
+      <button id="sidebar-toggle" class="icon-btn" title="Toggle sidebar">☰</button>
+    </div>
+    <button id="new-chat-btn" class="new-chat-btn">＋ <span class="label">New Chat</span></button>
+
+    <nav class="sidebar-nav">
+      <button class="nav-item active" data-panel="chat">
+        <span class="icon">▤</span><span class="label">Chats</span>
+      </button>
+      <button class="nav-item" data-panel="projects">
+        <span class="icon">▦</span><span class="label">Projects</span>
+      </button>
+      <button class="nav-item" data-panel="voice">
+        <span class="icon">◉</span><span class="label">Voice</span>
+      </button>
+      <button class="nav-item" data-panel="models">
+        <span class="icon">◈</span><span class="label">Models</span>
+      </button>
+      <button class="nav-item" data-panel="capabilities">
+        <span class="icon">✦</span><span class="label">Capabilities</span>
+      </button>
+      <button class="nav-item" data-panel="settings">
+        <span class="icon">⚙</span><span class="label">Settings</span>
+      </button>
+    </nav>
+
+    <div id="chat-history" class="chat-history"></div>
+    <div id="resource-usage" class="resource-usage">
+      <div class="resource-pill">
+        <span class="icon">⏱</span><span class="res-label">CPU: --%</span>
+      </div>
+      <div class="resource-pill">
+        <span class="icon">💾</span><span class="res-label">RAM: -- / -- GiB</span>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Content host ────────────────────────────────────── -->
+  <div class="content-host">
+
+    <header class="header-bar">
+      <h1 id="panel-title" class="panel-title">Chat</h1>
+      <div class="header-right">
+        <button id="downloads-btn" class="icon-btn" title="Downloads">⬇</button>
+      </div>
+    </header>
+
+    <main class="panel-stack">
+
+      <!-- Chat panel -->
+      <section id="panel-chat" class="panel active">
+        <div id="welcome-screen" class="welcome-screen">
+          <h2 id="greeting-text">Good day.</h2>
+          <p class="subtitle">What can I help you with today?</p>
+          <div class="quick-actions">
+            <button class="quick-action" data-action="new-chat">＋ New chat</button>
+            <button class="quick-action" data-action="voice-mode">🎙 Voice mode</button>
+            <button class="quick-action" data-action="models">◈ Models</button>
+          </div>
+          <p class="section-label">Suggested prompts</p>
+          <div id="suggested-prompts" class="prompt-grid"></div>
+          <p class="section-label" id="recent-label" style="display:none;">Recent chats</p>
+          <div id="recent-chats" class="recent-list"></div>
+        </div>
+
+        <div id="message-canvas" class="message-canvas" style="display:none;"></div>
+        <div id="thinking-indicator" class="thinking-indicator"></div>
+
+        <div class="composer-wrapper">
+          <div class="chat-composer">
+            <div class="plus-wrap">
+              <button id="plus-btn" class="icon-btn" type="button" title="Add">＋</button>
+              <div id="plus-menu" class="plus-menu">
+                <button type="button" data-act="files">📎 Add files and photos</button>
+                <button type="button" data-act="project">📁 Link project ›</button>
+                <div id="project-list" class="plus-sub"></div>
+                <button type="button" data-act="search"><span id="search-tick" class="plus-tick"></span>🌐 Web search</button>
+              </div>
+            </div>
+            <input id="file-input" type="file" multiple hidden>
+            <textarea id="chat-input" class="chat-input" placeholder="Message HOROWA AI…" rows="1"></textarea>
+            <div class="composer-actions">
+              <button id="voice-input-btn" class="icon-btn mic-btn" type="button" title="Speech to text" aria-label="Speech to text">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="2.5" width="6" height="12" rx="3"></rect>
+                  <path d="M5 11.5a7 7 0 0 0 14 0"></path>
+                  <path d="M12 18.5V22"></path>
+                  <path d="M8.5 22h7"></path>
+                </svg>
+              </button>
+              <button id="send-btn" class="send-btn" title="Send" aria-label="Send">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                  <polyline points="9 10 4 15 9 20"></polyline>
+                  <path d="M20 4v7a4 4 0 0 1-4 4H4"></path>
+                </svg>
+              </button>
+              <button id="stop-btn" class="send-btn stop-btn" title="Stop" aria-label="Stop" style="display:none;">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="composer-bottom">
+            <div id="composer-chips" class="composer-chips"></div>
+            <div class="composer-bottom-right">
+              <button id="perm-mode-btn" class="ghost-btn" type="button"></button>
+              <div class="model-picker">
+                <button id="model-picker-btn" class="mode-badge" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="model-picker-panel">◈ Select Model ▾</button>
+                <div id="model-picker-panel" class="model-picker-panel">
+                  <div class="mp-tabs">
+                    <button class="mp-tab active" type="button" data-tab="local">Local</button>
+                    <button class="mp-tab" type="button" data-tab="cloud">Cloud</button>
+                  </div>
+                  <div id="mp-local" class="mp-list"></div>
+                  <div id="mp-cloud" class="mp-list" style="display:none;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <p class="input-hint">Enter to send · Shift+Enter for new line</p>
+        </div>
+      </section>
+
+      <!-- Voice mode panel -->
+      <section id="panel-voice" class="panel">
+        <div class="voice-grid">
+          <div class="orb-column">
+            <h3>HOROWA VOICE</h3>
+            <canvas id="orb-canvas"></canvas>
+            <p id="voice-status" class="voice-status">○  Idle — say "Hey Horowa"</p>
+            <canvas id="wave-canvas" height="44"></canvas>
+            <div class="voice-controls">
+              <button id="pill-mic" class="toggle-pill active">🎤 Mic</button>
+              <button id="pill-speaker" class="toggle-pill active">🔊 Speaker</button>
+              <button id="pill-hotword" class="toggle-pill active">◉ Hotword</button>
+            </div>
+          </div>
+          <div class="transcript-column">
+            <h3>CONVERSATION</h3>
+            <div id="voice-transcript" class="transcript"></div>
+            <div id="voice-status-bar" class="status-bar">Say "Hey Horowa" to activate</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Models panel -->
+      <section id="panel-models" class="panel">
+        <div class="panel-header">
+          <h2>⬡ Local Models</h2>
+          <button id="models-refresh-btn" class="icon-btn">⟳</button>
+        </div>
+        <div id="engine-status" class="engine-status card"></div>
+        <div id="model-list" class="model-list"></div>
+        <div class="pull-card card">
+          <h3>Pull Model</h3>
+          <p class="section-label" style="margin-bottom:2px;">Save location</p>
+          <div class="pull-row" style="margin-top:0;">
+            <input id="models-dir-input" type="text" readonly>
+            <button id="models-dir-browse-btn" class="ghost-btn">Browse</button>
+          </div>
+          <div id="model-chips" class="model-chips"></div>
+          <div class="pull-row">
+            <input id="pull-input" type="text" placeholder="e.g. llama3.2, phi3, mistral">
+            <button id="pull-btn" class="primary-btn">⬇ Pull</button>
+          </div>
+          <p id="pull-status" class="status-text"></p>
+          <div class="pull-row" style="margin-top:8px;">
+            <button id="hf-gguf-btn" class="ghost-btn">🤗 Add from HuggingFace (GGUF)</button>
+            <button id="local-gguf-btn" class="ghost-btn">📁 Register local GGUF</button>
+          </div>
+        </div>
+        <aside id="model-sidebar" class="model-sidebar">
+          <div class="ms-header">
+            <div id="ms-title" class="ms-title"></div>
+            <button id="ms-close" class="icon-btn">✕</button>
+          </div>
+          <div id="ms-body" class="ms-body"></div>
+          <div class="ms-footer">
+            <button id="ms-reset" class="danger-btn">Reset</button>
+            <button id="ms-save" class="primary-btn">Save</button>
+          </div>
+        </aside>
+      </section>
+
+      <!-- Settings panel -->
+      <section id="panel-settings" class="panel">
+        <div class="panel-header"><h2>⚙ Settings</h2></div>
+        <div id="settings-cards" class="settings-scroll"></div>
+      </section>
+
+      <section id="panel-capabilities" class="panel">
+        <div class="panel-header"><h2>✦ Capabilities</h2></div>
+        <div class="mp-tabs" id="cap-tabs" style="margin:0 var(--sp-xl) var(--sp-md);">
+          <button class="mp-tab active" data-cap="skills">Skills</button>
+          <button class="mp-tab" data-cap="tools">Tools</button>
+        </div>
+        <div id="cap-body" class="settings-scroll"></div>
+      </section>
+
+      <section id="panel-projects" class="panel">
+        <div class="panel-header">
+          <h2>▦ Projects</h2>
+          <button id="new-project-btn" class="primary-btn">＋ New project</button>
+        </div>
+        <div id="projects-list" class="settings-scroll"></div>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- Downloads popover -->
+  <div id="downloads-panel" class="downloads-panel">
+    <div class="downloads-header">⬇ Downloads</div>
+    <div id="downloads-active" class="downloads-active">
+      <p class="empty-hint">No active downloads.</p>
+    </div>
+    <p class="section-label">Installed</p>
+    <div id="downloads-installed" class="downloads-installed"></div>
+  </div>
+
+  <!-- Toast host -->
+  <div id="toast-host" class="toast-host"></div>
+</div>
+
+<script src="js/vendor/marked.umd.js"></script>
+<script src="js/vendor/dompurify.min.js"></script>
+<script src="js/utils.js"></script>
+<script src="js/state.js"></script>
+<script src="js/api.js"></script>
+<script src="js/websocket.js"></script>
+<script src="js/visualizer.js"></script>
+<script src="js/components/toast.js"></script>
+<script src="js/components/modal.js"></script>
+<script src="js/components/message-bubble.js"></script>
+<script src="js/components/progress-bar.js"></script>
+<script src="js/panels/sidebar.js"></script>
+<script src="js/panels/chat.js"></script>
+<script src="js/panels/models-cloud.js"></script>
+<script src="js/panels/models.js"></script>
+<script src="js/panels/settings/settings-provider.js"></script>
+<script src="js/panels/settings/settings-search.js"></script>
+<script src="js/panels/settings/settings-stt.js"></script>
+<script src="js/panels/settings/settings-vosk.js"></script>
+<script src="js/panels/settings/settings-ollama.js"></script>
+<script src="js/panels/settings/settings-animations.js"></script>
+<script src="js/panels/settings.js"></script>
+<script src="js/panels/voice-mode.js"></script>
+<script src="js/panels/model-picker.js"></script>
+<script src="js/panels/capabilities.js"></script>
+<script src="js/panels/projects.js"></script>
+<script src="js/panels/composer-tools.js"></script>
+<script src="js/panels/permission-mode.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

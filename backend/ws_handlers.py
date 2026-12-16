@@ -1,0 +1,284 @@
+"""
+backend/ws_handlers.py — socketio event handlers for HOROWA AI web UI
+
+Two jobs:
+  1. HorowaCore callbacks (on_gui_message, on_amplitude, ...) — passed
+     into HorowaCore by state.init_core(), replacing the old tkinter
+     GUI callbacks. These emit socketio events instead of touching a
+     GUI object.
+  2. @sio.event handlers — client -> server messages (chat, voice).
+
+register(sio) must be called once from app.py after the AsyncServer
+is created, since python-socketio's decorator API needs a live
+`sio` instance to attach to.
+"""
+
+import re
+import base64
+import asyncio
+import threading
+import uuid
+
+from . import state
+from . import stt_engine
+
+_PREFIX_RE = re.compile(r'^\s*\[?HOROWA(?:\s*AI)?\]?\s*:\s*', re.IGNORECASE)
+
+# session id -> chat_id, so streaming callbacks (which don't know
+# which browser tab triggered them) can still target a room.
+_active_chat = {}
+_pending_confirms = {}  # request_id -> threading.Event + result holder
+
+
+def check_cancel(sid):
+    return state.check_cancel(sid)
+
+
+def register(sio):
+    """Attach all @sio.event handlers to the given AsyncServer."""
+
+    @sio.event
+    async def connect(sid, environ):
+        state.clear_cancel(sid)
+        print(f"[WS] Client connected: {sid}")
+
+    @sio.event
+    async def disconnect(sid):
+        state.set_cancel(sid)
+        _active_chat.pop(sid, None)
+        print(f"[WS] Client disconnected: {sid}")
+
+    @sio.event
+    async def stop_generation(sid, data):
+        state.set_cancel(sid)
+
+    @sio.event
+    async def confirm_response(sid, data):
+        req_id = (data or {}).get("id")
+        allowed = bool((data or {}).get("allowed"))
+        entry = _pending_confirms.get(req_id)
+        if entry:
+            entry["result"] = allowed
+            entry["event"].set()
+
+    @sio.event
+    async def chat_message(sid, data):
+        text    = (data or {}).get("text", "")
+        chat_id = (data or {}).get("chat_id")
+        options = (data or {}).get("options") or {}
+        if not text.strip():
+            return
+        _active_chat[sid] = chat_id
+
+        state.clear_cancel(sid)
+        import threading
+        await sio.emit("thinking", {"active": True}, to=sid)
+        threading.Thread(target=_run_chat,
+               args=(sid, None, text, chat_id, options), daemon=True).start()
+
+    @sio.event
+    async def voice_input(sid, data):
+        """Browser-recorded audio (webm/opus, base64) -> transcribe ->
+        route through the same command pipeline as typed chat."""
+        audio_b64 = (data or {}).get("audio_base64", "")
+        chat_id   = (data or {}).get("chat_id")
+        if not audio_b64:
+            await sio.emit("error", {"message": "voice_input: no audio provided"}, to=sid)
+            return
+        _active_chat[sid] = chat_id
+
+        try:
+            raw_bytes = base64.b64decode(audio_b64)
+        except Exception as e:
+            await sio.emit("error", {"message": f"voice_input: bad audio data ({e})"}, to=sid)
+            return
+
+        state.clear_cancel(sid)
+        import threading
+        await sio.emit("voice_state", {"state": "PROCESSING"}, to=sid)
+        threading.Thread(target=_run_voice,
+               args=(sid, None, raw_bytes, chat_id), daemon=True).start()
+
+
+def _run_voice(sid, core, raw_bytes, chat_id):
+    """Runs on a real OS thread. Decodes, transcribes, then reuses the
+    same pipeline as typed chat (process_command + emit)."""
+    sio = state.get_sio()
+    loop = state.get_loop()
+    try:
+        core = state.get_core()
+    except Exception as e:
+        asyncio.run_coroutine_threadsafe(sio.emit("error", {"message": f"Core failed to load: {e}"}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(sio.emit("stream_end", {"chat_id": chat_id, "full_text": ""}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(sio.emit("thinking", {"active": False}, to=sid), loop)
+        return
+
+    try:
+        pcm16 = stt_engine.decode_to_pcm16(raw_bytes)
+    except Exception as e:
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("error", {"message": f"voice_input: decode failed ({e})"}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
+        state.clear_cancel(sid)
+        return
+
+    if state.check_cancel(sid):
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
+        state.clear_cancel(sid)
+        return
+
+    text = stt_engine.transcribe(pcm16)
+
+    if state.check_cancel(sid):
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
+        state.clear_cancel(sid)
+        return
+
+    if not text:
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("error", {"message": "voice_input: could not understand audio"}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
+        state.clear_cancel(sid)
+        return
+
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("chat_message_recognized", {"text": text, "sender": "VOICE"}, to=sid), loop)
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("thinking", {"active": True}, to=sid), loop)
+
+    if state.check_cancel(sid):
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("thinking", {"active": False}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(
+            sio.emit("stream_end", {"chat_id": chat_id, "full_text": "*(stopped)*"}, to=sid), loop)
+        state.clear_cancel(sid)
+        return
+    from core import permissions
+    permissions.set_web_enabled(False)
+    from core import projects
+    projects.set_active(None)
+    response = core.process_command(text, speaker_on=True, sid=sid)
+    response = _PREFIX_RE.sub('', response or "") or \
+        "*(No text returned. Expand the tools panel to see what happened.)*"
+
+    if chat_id:
+        from manager import append_message
+        append_message(chat_id, "user", text)
+        append_message(chat_id, "assistant", response)
+
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("thinking", {"active": False}, to=sid), loop)
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("chat_message_recognized", {"text": response, "sender": "HOROWA AI"}, to=sid), loop)
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("stream_end", {"chat_id": chat_id, "full_text": response}, to=sid), loop)
+    state.clear_cancel(sid)
+
+
+def _run_chat(sid, core, text, chat_id, options=None):
+    """Runs on a socketio background task (its own greenlet/thread)."""
+    loop = state.get_loop()
+    sio = state.get_sio()
+    try:
+        core = state.get_core()
+    except Exception as e:
+        asyncio.run_coroutine_threadsafe(sio.emit("error", {"message": f"Core failed to load: {e}"}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(sio.emit("stream_end", {"chat_id": chat_id, "full_text": ""}, to=sid), loop)
+        asyncio.run_coroutine_threadsafe(sio.emit("thinking", {"active": False}, to=sid), loop)
+        return
+
+    from core import permissions
+    permissions.set_web_enabled((options or {}).get("web_search"))
+    from core import projects
+    options = dict(options or {})
+    proj = projects.get_project(options.get("project_id") or "")
+    projects.set_active(proj["path"] if proj else None)
+    options["project"] = proj["path"] if proj else None
+    response = core.process_command(text, speaker_on=False, sid=sid, options=options)
+    response = _PREFIX_RE.sub('', response or "") or \
+        "*(No text returned. Expand the tools panel to see what happened.)*"
+
+    if chat_id:
+        from manager import append_message, load_chat, save_chat
+        append_message(chat_id, "user", text)
+        append_message(chat_id, "assistant", response)
+        c = load_chat(chat_id)
+        if c is not None:
+            c["project_id"] = proj["id"] if proj else None
+            save_chat(c)
+
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("thinking", {"active": False}, to=sid), loop)
+    asyncio.run_coroutine_threadsafe(
+        sio.emit("stream_end", {"chat_id": chat_id, "full_text": response}, to=sid), loop)
+    state.clear_cancel(sid)
+
+
+# ═══════════════════════════════════════════════════════════════
+#  HORACORE CALLBACKS (replace old tkinter GUI callbacks)
+# ═══════════════════════════════════════════════════════════════
+#
+# HorowaCore invokes these synchronously from worker threads, not the
+# asyncio event loop, so each one hands off via emit(sio) which is a
+# thread-safe fire-and-forget wrapper (see _emit below).
+
+def _emit(event, data, to=None):
+    sio = state.get_sio()
+    loop = state.get_loop()
+    if sio is None or loop is None:
+        return
+    asyncio.run_coroutine_threadsafe(sio.emit(event, data, to=to), loop)
+
+
+def on_gui_message(text, sender="USER"):
+    """gui_callback — invoked by mic/hotword flow with recognized text."""
+    _emit("chat_message_recognized", {"text": text, "sender": sender})
+
+
+def on_amplitude(active, level=0.0):
+    _emit("amplitude", {"active": active, "level": level})
+
+
+def on_hotword_detected():
+    _emit("voice_state", {"state": "LISTENING"})
+
+
+def on_stream_chunk(text, final=False):
+    _emit("stream_chunk", {"text": text, "final": final})
+
+
+def on_thinking_chunk(text, final=False):
+    _emit("thinking_chunk", {"text": text, "final": final})
+
+
+def on_tool_call(data):
+    _emit("tool_call", data)
+
+
+def on_confirm_request(command, reason):
+    """Wait for the web UI to approve a request, denying on timeout."""
+    req_id = str(uuid.uuid4())
+    evt = threading.Event()
+    _pending_confirms[req_id] = {"event": evt, "result": False}
+
+    _emit("confirm_request", {
+        "id": req_id, "command": command, "reason": reason
+    })
+
+    answered = evt.wait(timeout=60)
+    entry = _pending_confirms.pop(req_id, None)
+    if not answered or entry is None:
+        return False
+    return entry["result"]
+
+
+def on_minimize_request():
+    pass  # no native window to minimize from the backend
