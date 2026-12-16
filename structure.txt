@@ -5,6 +5,7 @@ horowa/
 ├── main.py                      # PyWebView desktop wrapper
 ├── requirements.txt             # FastAPI + PyWebView + pyyaml
 ├── manager.py                   # Central paths/config/chat-persistence + lazy module loader
+├── ollama_proc.py               # Starts/stops/restarts portable Ollama with configured models directory
 ├── design_tokens.py             # UNCHANGED (source for CSS/JS mirrors)
 │
 ├── core/
@@ -31,7 +32,7 @@ horowa/
 │   ├── __init__.py
 │   ├── app.py                   # FastAPI app + socketio server + route setup
 │   ├── api_chat.py               # /api/chat, /api/stream
-│   ├── api_models.py            # /api/models/* (local pull/select/config) +
+│   ├── api_models.py            # /api/models/* (local pull/select/config/models-dir) +
 │   │                             # /api/models/online/{provider}/{model}/config (per-online-model)
 │   ├── api_settings.py          # /api/settings/*, /api/skills/*, /api/skills/md/*
 │   ├── api_downloads.py         # /api/downloads/*
@@ -70,7 +71,8 @@ horowa/
 │   │   │   ├── sidebar.js       # Nav, chat history, resource-usage polling (_pollResources)
 │   │   │   ├── models.js        # Local/Cloud tab switcher, pull/select/delete, per-model config
 │   │   │   ├── model-picker.js  # NEW — header dropdown: quick-switch local/cloud active model
-│   │   │   ├── settings.js      # API keys, animations, skills (.py + .md), hotword training
+│   │   │   ├── settings.js      # Settings panel renderer and section composition
+│   │   │   ├── settings-timeouts.js # Configurable chat API connection/read timeouts
 │   │   │   └── voice-mode.js    # Voice panel, orb canvas, controls
 │   │   │
 │   │   └── components/
@@ -101,7 +103,7 @@ PRESENTATION LAYER (frontend/js/panels + components)
 ├── sidebar.js         → Nav, chat history, resource usage (CPU/RAM pills, hides when collapsed)
 ├── models.js          → Local/Cloud tabs, pull/delete, per-model + per-online-model config forms
 ├── model-picker.js    → Quick model-switch dropdown (replaces old ONLINE/OFFLINE badge)
-├── settings.js        → API keys, animations, .py tool management, .md skill management
+├── settings.js        → Settings panel composition; includes API timeout controls
 └── message-bubble.js  → Sanitized markdown rendering for assistant messages
 
 APPLICATION LAYER
@@ -172,10 +174,12 @@ NOTES FOR DEVELOPERS
 FILE CONTEXT (what each file does)
 ===================================
 
-main.py            — App entry point. Wires GUI callbacks to HorowaCore, starts the
-                      portable Ollama process, handles the input→response pipeline.
+main.py            — App entry point. Starts the web backend and desktop window; delegates
+                      portable Ollama process lifecycle to ollama_proc.py.
 manager.py          — Central paths/config/chat-persistence helpers + lazy module loader
                       used to avoid circular imports across gui/core/skills.
+ollama_proc.py      — Portable Ollama process lifecycle; uses the configured models directory
+                      and restarts the engine when that directory changes.
 design_tokens.py    — Single source of truth for colors, fonts, spacing, radius, breakpoints.
 
 core/__init__.py    — Re-exports HorowaCore and provider classes for `from core import ...`.

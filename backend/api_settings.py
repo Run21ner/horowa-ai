@@ -16,7 +16,7 @@ import threading
 import psutil
 import requests
 from fastapi import APIRouter
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from manager import (
     load_config, save_config, VOSK_MODEL_DIR, ENGINE_DIR, ENGINE_PATH
@@ -76,8 +76,11 @@ async def get_settings():
         "online_provider": cfg.get("online_provider", "gemini"),
         "online_model": cfg.get("online_model", ""),
         "online_system_prompt": cfg.get("online_system_prompt", ""),
+        "api_connect_timeout": cfg.get("api_connect_timeout", 60),
+        "api_read_timeout": cfg.get("api_read_timeout", 3600),
         "animations": {k: cfg.get(k, True) for k in ANIM_KEYS},
         "skills_dir": cfg.get("skills_dir", "tools"),
+        "ollama_models_dir": cfg.get("ollama_models_dir", ""),
         "hotword_enabled": cfg.get("hotword_enabled", True),
         "vosk_installed": os.path.isdir(VOSK_MODEL_DIR),
         "ollama_installed": os.path.exists(ENGINE_PATH),
@@ -89,6 +92,8 @@ class SettingsRequest(BaseModel):
     online_provider: str | None = None
     online_model: str | None = None
     online_system_prompt: str | None = None
+    api_connect_timeout: int | None = Field(default=None, ge=1, le=3600)
+    api_read_timeout: int | None = Field(default=None, ge=1, le=86400)
     animations: dict | None = None
     skills_dir: str | None = None
     hotword_enabled: bool | None = None
@@ -107,6 +112,10 @@ async def save_settings(req: SettingsRequest):
         cfg["online_model"] = req.online_model
     if req.online_system_prompt is not None:
         cfg["online_system_prompt"] = req.online_system_prompt
+    if req.api_connect_timeout is not None:
+        cfg["api_connect_timeout"] = req.api_connect_timeout
+    if req.api_read_timeout is not None:
+        cfg["api_read_timeout"] = req.api_read_timeout
     if req.animations is not None:
         for k, v in req.animations.items():
             if k in ANIM_KEYS:

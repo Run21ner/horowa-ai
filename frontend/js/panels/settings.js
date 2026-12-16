@@ -1,4 +1,4 @@
-/* panels/settings.js — API keys, provider/model, animations, skills */
+/* panels/settings.js — API keys, provider/model, timeouts, animations, skills */
 
 const SettingsPanel = (() => {
   let els = {};
@@ -36,6 +36,7 @@ const SettingsPanel = (() => {
       rerender: render,
     };
     SettingsProvider.render(ctx);
+    SettingsTimeouts.render(ctx);
     SettingsSearch.render(ctx);
     SettingsSTT.render(ctx);
     SettingsVosk.render(ctx);

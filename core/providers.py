@@ -116,12 +116,15 @@ class OpenAIProvider:
     NAME = "openai"
 
     def __init__(self, api_key, model, system_prompt, confirm_callback=None,
-                 tool_callback=None):
+                 tool_callback=None, api_connect_timeout=60,
+                 api_read_timeout=3600):
         self.api_key       = api_key
         self.model         = model
         self.system_prompt = system_prompt
         self.confirm_callback = confirm_callback
         self.tool_callback = tool_callback
+        self.api_connect_timeout = api_connect_timeout
+        self.api_read_timeout = api_read_timeout
         self._history      = []
 
     def _tools_payload(self):
@@ -173,7 +176,7 @@ class OpenAIProvider:
                     },
                     json=payload,
                     stream=True,
-                    timeout=60
+                    timeout=(self.api_connect_timeout, self.api_read_timeout)
                 ) as resp:
                     resp.raise_for_status()
                     for line in resp.iter_lines():
@@ -297,12 +300,15 @@ class AnthropicProvider:
     NAME = "anthropic"
 
     def __init__(self, api_key, model, system_prompt, confirm_callback=None,
-                 tool_callback=None):
+                 tool_callback=None, api_connect_timeout=60,
+                 api_read_timeout=3600):
         self.api_key       = api_key
         self.model         = model
         self.system_prompt = system_prompt
         self.confirm_callback = confirm_callback
         self.tool_callback = tool_callback
+        self.api_connect_timeout = api_connect_timeout
+        self.api_read_timeout = api_read_timeout
         self._history      = []
 
     def _tools_payload(self):
@@ -362,7 +368,7 @@ class AnthropicProvider:
                     },
                     json=payload,
                     stream=True,
-                    timeout=60,
+                    timeout=(self.api_connect_timeout, self.api_read_timeout),
                 ) as resp:
                     resp.raise_for_status()
                     for line in resp.iter_lines():

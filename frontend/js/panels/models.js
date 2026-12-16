@@ -69,7 +69,7 @@ const ModelsPanel = (() => {
     els.pullInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') _pull(); });
     els.hfBtn?.addEventListener('click', _openHfDialog);
     els.localBtn?.addEventListener('click', () => Toast.show('info', 'Register local GGUF', 'Use the desktop app to browse local files.'));
-    els.dirBrowseBtn?.addEventListener('click', () => Toast.show('info', 'Change save location', 'Use the desktop app to browse folders.'));
+    els.dirBrowseBtn?.addEventListener('click', _changeDir);
 
     _renderChips();
     _loadDir();
@@ -164,6 +164,24 @@ const ModelsPanel = (() => {
       els.dirInput.value = s.ollama_models_dir || '(default)';
     } catch {
       els.dirInput.value = '(default)';
+    }
+  }
+
+  async function _changeDir() {
+    const api = window.pywebview?.api;
+    const path = api?.pick_folder
+      ? await api.pick_folder()
+      : await Modal.prompt('Models folder', 'Path containing blobs/ and manifests/');
+    if (!path) return;
+    Toast.show('info', 'Restarting engine…');
+    try {
+      const r = await Api.post('/api/models/models-dir', { path });
+      if (!r.success) return Toast.show('error', 'Invalid folder', r.error);
+      Toast.show('success', 'Models folder updated', r.path);
+      _loadDir();
+      refresh();
+    } catch (e) {
+      Toast.show('error', 'Could not update models folder', e.message);
     }
   }
 

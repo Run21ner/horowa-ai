@@ -22,12 +22,13 @@ from .md_skills import (
 from .providers import PROVIDER_MAP
 
 
-def _post_chat(url, payload):
-    r = requests.post(f"{url}/api/chat", json=payload, stream=True, timeout=60)
+def _post_chat(url, payload, connect_timeout=60, read_timeout=3600):
+    timeout = (connect_timeout, read_timeout)
+    r = requests.post(f"{url}/api/chat", json=payload, stream=True, timeout=timeout)
     if r.status_code == 400 and "think" in payload and "does not support thinking" in r.text:
         r.close()
         payload.pop("think")
-        r = requests.post(f"{url}/api/chat", json=payload, stream=True, timeout=60)
+        r = requests.post(f"{url}/api/chat", json=payload, stream=True, timeout=timeout)
     return r
 
 
@@ -122,9 +123,19 @@ class HorowaCore:
         cls = PROVIDER_MAP.get(provider, PROVIDER_MAP["gemini"])
         try:
             try:
+                provider_kwargs = {
+                    "confirm_callback": self.confirm_callback,
+                    "tool_callback": self.tool_callback,
+                }
+                if provider in ("openai", "anthropic"):
+                    provider_kwargs["api_connect_timeout"] = int(
+                        cfg.get("api_connect_timeout", 60)
+                    )
+                    provider_kwargs["api_read_timeout"] = int(
+                        cfg.get("api_read_timeout", 3600)
+                    )
                 self._provider = cls(api_key, model, system_prompt,
-                                      confirm_callback=self.confirm_callback,
-                                      tool_callback=self.tool_callback)
+                                     **provider_kwargs)
             except TypeError:
                 # GeminiProvider doesn't take confirm_callback directly —
                 # it wires approval through init_agent() below instead.
@@ -201,6 +212,8 @@ class HorowaCore:
             return "No offline model configured. Set one in Settings → Local Model."
 
         url        = cfg.get("ollama_url", "http://localhost:11434")
+        connect_timeout = int(cfg.get("api_connect_timeout", 60))
+        read_timeout = int(cfg.get("api_read_timeout", 3600))
         model_cfg  = cfg.get("model_configs", {}).get(model, {})
         sys_prompt = model_cfg.get("system_prompt", "")
         if extra_context:
@@ -269,7 +282,10 @@ class HorowaCore:
                 assistant_msg = {"role": "assistant", "content": ""}
                 tool_calls_seen = []
 
-                with _post_chat(url, payload) as resp:
+                with _post_chat(
+                    url, payload, connect_timeout=connect_timeout,
+                    read_timeout=read_timeout,
+                ) as resp:
                     if resp.status_code != 200:
                         return f"Ollama error {resp.status_code}: {resp.text[:200]}"
                     for raw_line in resp.iter_lines():

@@ -13,49 +13,17 @@ import atexit
 import uvicorn
 
 import manager
-from manager import get_walkthrough, ENGINE_PATH, OLLAMA_DATA_DIR
-import subprocess
+from manager import get_walkthrough
 import os
+import ollama_proc
 
 HOST = "127.0.0.1"
 PORT = 5000
 
-_ollama_proc = None
 _server = None
 
 
-def _start_ollama():
-    global _ollama_proc
-    if not os.path.exists(ENGINE_PATH):
-        return
-    try:
-        env = os.environ.copy()
-        env["OLLAMA_MODELS"] = OLLAMA_DATA_DIR
-        env["OLLAMA_HOST"] = "127.0.0.1:11434"
-        _ollama_proc = subprocess.Popen(
-            [ENGINE_PATH, "serve"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            env=env,
-        )
-        print(f"[OLLAMA] Started portable engine (PID {_ollama_proc.pid})")
-    except Exception as e:
-        print(f"[OLLAMA] Failed to start: {e}")
-
-
-def _stop_ollama():
-    global _ollama_proc
-    if _ollama_proc and _ollama_proc.poll() is None:
-        try:
-            _ollama_proc.terminate()
-            _ollama_proc.wait(timeout=5)
-            print("[OLLAMA] Engine stopped.")
-        except Exception as e:
-            print(f"[OLLAMA] Stop error: {e}")
-
-
-atexit.register(_stop_ollama)
+atexit.register(ollama_proc.stop)
 
 
 def _start_server():
@@ -93,7 +61,7 @@ def main():
 
     walkthrough = get_walkthrough()
     walkthrough.run_if_first_time()
-    _start_ollama()
+    ollama_proc.start()
 
     server_thread = threading.Thread(target=_start_server, daemon=True)
     server_thread.start()
@@ -184,7 +152,7 @@ def main():
     window.expose(pick_file)
 
     def _on_closed():
-        _stop_ollama()
+        ollama_proc.stop()
         if _server is not None:
             _server.should_exit = True
 

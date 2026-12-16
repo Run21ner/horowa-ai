@@ -16,8 +16,10 @@ import time
 
 import requests
 from fastapi import APIRouter
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
+import ollama_proc
 from manager import (
     load_config, save_config, ENGINE_DIR, ENGINE_PATH, OLLAMA_DATA_DIR, MODELS_DIR
 )
@@ -67,6 +69,39 @@ def _ollama_env():
 def _emit(event, data):
     from . import ws_handlers
     ws_handlers._emit(event, data)
+
+
+class DirRequest(BaseModel):
+    path: str
+
+
+def _valid(p):
+    return os.path.isdir(os.path.join(p, "blobs")) and os.path.isdir(
+        os.path.join(p, "manifests")
+    )
+
+
+def _apply_dir(path):
+    cfg = load_config()
+    cfg["ollama_models_dir"] = path
+    save_config(cfg)
+    ollama_proc.restart()
+    time.sleep(2)
+
+
+@router.post("/models-dir")
+async def set_models_dir(req: DirRequest):
+    p = req.path.strip().strip('"')
+    if p:
+        if not _valid(p) and _valid(os.path.join(p, "models")):
+            p = os.path.join(p, "models")
+        if not _valid(p):
+            return {
+                "success": False,
+                "error": "Folder must contain 'blobs' and 'manifests'.",
+            }
+    await run_in_threadpool(_apply_dir, p)
+    return {"success": True, "path": p}
 
 
 # ═══════════════════════════════════════════════════════════════
