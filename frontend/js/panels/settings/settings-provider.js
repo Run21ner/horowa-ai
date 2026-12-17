@@ -41,7 +41,9 @@ const SettingsProvider = (() => {
       const input = document.createElement('input');
       input.type = 'password';
       input.style.flex = '1';
-      input.value = (cfg.api_keys || {})[pid] || '';
+      input.placeholder = (cfg.api_keys || {})[pid]
+        ? 'Saved — enter a new key to replace'
+        : info.hint;
       keyInputs[pid] = input;
       row.appendChild(input);
       body.appendChild(row);
@@ -75,7 +77,7 @@ const SettingsProvider = (() => {
     saveBtn.style.marginTop = '6px';
     saveBtn.addEventListener('click', async () => {
       const currentCfg = ctx.getCfg();
-      const api_keys = { ...(currentCfg.api_keys || {}) };
+      const api_keys = {};
       Object.entries(keyInputs).forEach(([pid, input]) => {
         if (input.value.trim()) api_keys[pid] = input.value.trim();
       });
@@ -87,7 +89,11 @@ const SettingsProvider = (() => {
       };
       try {
         await Api.settings.save(payload);
-        ctx.setCfg({ ...currentCfg, ...payload });
+        ctx.setCfg({
+          ...currentCfg,
+          ...payload,
+          api_keys: { ...(currentCfg.api_keys || {}), ...api_keys },
+        });
         status.textContent = '✓ Saved & applied';
         status.style.color = 'var(--green)';
         Toast.show('success', 'Settings saved');

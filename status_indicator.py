@@ -1,5 +1,6 @@
 """
-status_indicator.py — HOROWA AI unified status indicator (Part 15)
+DEPRECATED: Legacy tkinter status widget; unused by the web UI edition.
+"""
 
 One component, one state machine, used everywhere a status shows:
 header badge, voice mode, downloads. Color + a small motion cue

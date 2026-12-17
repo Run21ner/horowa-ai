@@ -11,7 +11,7 @@ import customtkinter as ctk
  
 # NOTE: use manager's absolute paths — see settings.py for why bare
 # relative "config.json" / "hotword_calibration.json" strings are a bug.
-from manager import CONFIG_PATH, CALIB_PATH, VOSK_MODEL_DIR
+from manager import CONFIG_PATH, CALIB_PATH, VOSK_MODEL_DIR, ENGINE_DIR
 VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
  
 BG     = "#080d14"
@@ -52,6 +52,7 @@ DEFAULT_CONFIG = {
     "online_provider": "gemini",
     "online_model":    "",
     "anim_sphere":         True,
+    "anim_global":         True,
     "anim_ripple":         True,
     "anim_message_fade":   True,
     "anim_button_pulse":   True,
@@ -422,8 +423,8 @@ class WalkthroughApp(ctk.CTk):
  
     def _do_vosk_dl(self):
         import urllib.request, zipfile, shutil
-        os.makedirs("horowa_engine", exist_ok=True)
-        zip_path = os.path.join("horowa_engine", "_vosk_tmp.zip")
+        os.makedirs(ENGINE_DIR, exist_ok=True)
+        zip_path = os.path.join(ENGINE_DIR, "_vosk_tmp.zip")
         try:
             def _prog(b, bs, total):
                 if total > 0:
@@ -436,9 +437,9 @@ class WalkthroughApp(ctk.CTk):
             with zipfile.ZipFile(zip_path, "r") as z:
                 names   = z.namelist()
                 top_dir = names[0].split("/")[0] if names else ""
-                z.extractall("horowa_engine")
+                z.extractall(ENGINE_DIR)
             os.remove(zip_path)
-            extracted = os.path.join("horowa_engine", top_dir)
+            extracted = os.path.join(ENGINE_DIR, top_dir)
             if os.path.isdir(extracted) and extracted != VOSK_MODEL_DIR:
                 if os.path.isdir(VOSK_MODEL_DIR):
                     shutil.rmtree(VOSK_MODEL_DIR)

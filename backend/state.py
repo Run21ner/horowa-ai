@@ -95,6 +95,8 @@ def _init_core_locked():
         cancel_check=_cancel_check,
     )
     _core.mode = _current_mode
+    if _core.config.get("hotword_enabled", True):
+        _core.start_mic()
     return _core
 
 

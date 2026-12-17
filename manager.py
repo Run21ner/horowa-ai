@@ -165,10 +165,6 @@ def get_core():
     """Get HorowaCore class"""
     return _ModuleLoader.get('core.core', 'HorowaCore')
 
-def get_gui():
-    """Get HorowaGUI class"""
-    return _ModuleLoader.get('gui.main_GUI', 'HorowaGUI')
-
 def get_agent():
     """Get HorowaAgent class"""
     return _ModuleLoader.get('core.agent_tools', 'HorowaAgent')
@@ -177,10 +173,6 @@ def get_tools():
     """Get TOOLS and execute_tool from core.agent_tools"""
     mod = _ModuleLoader.get('core.agent_tools')
     return mod.TOOLS, mod.execute_tool
-
-def get_settings():
-    """Get settings module"""
-    return _ModuleLoader.get('settings')
 
 def get_speech():
     """Get HorowaSpeech class"""
@@ -193,15 +185,6 @@ def get_mic():
 def get_walkthrough():
     """Get walkthrough module"""
     return _ModuleLoader.get('walkthrough')
-
-def get_voice_mode():
-    """Get VoiceModePanel class"""
-    return _ModuleLoader.get('voice_mode', 'VoiceModePanel')
-
-def get_mini_gui():
-    """Get MiniSphere class"""
-    return _ModuleLoader.get('mini_gui', 'MiniSphere')
-
 
 # ═══════════════════════════════════════════════════════════════
 #  CONFIG HELPERS
@@ -320,8 +303,7 @@ __all__ = [
     'list_chats', 'create_chat', 'load_chat', 'save_chat', 'rename_chat', 'append_message',
     'engine_present',
     # Module loaders
-    'get_core', 'get_gui', 'get_agent', 'get_tools',
-    'get_settings', 'get_speech', 'get_mic', 'get_walkthrough',
-    'get_voice_mode', 'get_mini_gui',
+    'get_core', 'get_agent', 'get_tools',
+    'get_speech', 'get_mic', 'get_walkthrough',
     '_ModuleLoader',
 ]

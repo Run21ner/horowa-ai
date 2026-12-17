@@ -185,8 +185,11 @@ const ModelsPanel = (() => {
     }
   }
 
-  function _openHfDialog() {
-    const url = prompt('HuggingFace repo URL (optionally :QUANT), e.g.\nhttps://huggingface.co/owner/repo:Q4_K_M');
+  async function _openHfDialog() {
+    const url = await Modal.prompt(
+      'Register HuggingFace model',
+      'Repo URL (optionally :QUANT), e.g. https://huggingface.co/owner/repo:Q4_K_M'
+    );
     if (!url) return;
     Toast.show('info', 'Fetching…', 'Looking up repo on HuggingFace.');
     Api.post('/api/models/register-gguf-hf', { url })

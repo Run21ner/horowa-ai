@@ -37,7 +37,9 @@ const ComposerTools = (() => {
     const form = new FormData();
     form.append('file', file);
     try {
-      const response = await fetch('/api/upload', { method: 'POST', body: form });
+      const response = await fetch('/api/upload', {
+        method: 'POST', headers: Api.authHeaders(), body: form,
+      });
       if (!response.ok) throw new Error(response.status);
       const data = await response.json();
       attachments.push({ id: data.id, name: data.name });

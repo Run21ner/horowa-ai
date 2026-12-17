@@ -11,10 +11,12 @@ into main.py's PyWebView wrapper, which starts it with uvicorn in a
 background thread.
 """
 
+import hmac
 import os
+import secrets
 
 import socketio
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -23,6 +25,14 @@ from . import state
 from . import ws_handlers
 
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
+ALLOWED_ORIGINS = ["http://127.0.0.1:5000", "http://localhost:5000"]
+API_TOKEN = os.environ.get("HOROWA_TOKEN") or secrets.token_urlsafe(32)
+os.environ["HOROWA_TOKEN"] = API_TOKEN
+
+
+async def require_api_token(x_horowa_token: str | None = Header(default=None)):
+    if not x_horowa_token or not hmac.compare_digest(x_horowa_token, API_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid or missing Horowa token")
 
 # ═══════════════════════════════════════════════════════════════
 #  FASTAPI APP
@@ -32,7 +42,7 @@ fastapi_app = FastAPI(title="HOROWA AI")
 
 fastapi_app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],       # local desktop app only; not internet-facing
+    allow_origins=ALLOWED_ORIGINS,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -55,12 +65,12 @@ def _capture_loop():
     state.set_loop(asyncio.get_running_loop())
 
 
-@fastapi_app.get("/api/health")
+@fastapi_app.get("/api/health", dependencies=[Depends(require_api_token)])
 async def health():
     return {"status": "ok", "mode": state.get_mode()}
 
 
-@fastapi_app.post("/api/mode")
+@fastapi_app.post("/api/mode", dependencies=[Depends(require_api_token)])
 async def set_mode(payload: dict):
     mode = (payload or {}).get("mode", "").upper()
     if mode not in ("ONLINE", "OFFLINE"):
@@ -73,12 +83,13 @@ async def set_mode(payload: dict):
 # they can import `state` without circular-import issues).
 def _register_routes():
     from . import api_chat, api_models, api_settings, api_downloads, api_stt, api_projects
-    fastapi_app.include_router(api_chat.router)
-    fastapi_app.include_router(api_models.router)
-    fastapi_app.include_router(api_settings.router)
-    fastapi_app.include_router(api_downloads.router)
-    fastapi_app.include_router(api_stt.router)
-    fastapi_app.include_router(api_projects.router)
+    auth = [Depends(require_api_token)]
+    fastapi_app.include_router(api_chat.router, dependencies=auth)
+    fastapi_app.include_router(api_models.router, dependencies=auth)
+    fastapi_app.include_router(api_settings.router, dependencies=auth)
+    fastapi_app.include_router(api_downloads.router, dependencies=auth)
+    fastapi_app.include_router(api_stt.router, dependencies=auth)
+    fastapi_app.include_router(api_projects.router, dependencies=auth)
 
 
 try:
@@ -96,7 +107,7 @@ if os.path.isdir(FRONTEND_DIR):
 #  SOCKET.IO SERVER
 # ═══════════════════════════════════════════════════════════════
 
-sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins="*")
+sio = socketio.AsyncServer(async_mode="asgi", cors_allowed_origins=ALLOWED_ORIGINS)
 state.attach_sio(sio)
 ws_handlers.register(sio)
 

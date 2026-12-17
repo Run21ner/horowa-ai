@@ -10,6 +10,7 @@ const WS = (() => {
 
     socket = io({
       path: '/socket.io',
+      auth: { token: new URLSearchParams(window.location.search).get('token') || '' },
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionDelay: 500,

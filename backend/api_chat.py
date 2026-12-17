@@ -48,6 +48,10 @@ class RenameChatRequest(BaseModel):
     title: str
 
 
+class RestoreChatRequest(BaseModel):
+    chat_id: str
+
+
 @router.post("/upload")
 async def upload(file: UploadFile = File(...)):
     try:
@@ -73,9 +77,10 @@ async def chat(req: ChatRequest):
     if not chat_id:
         chat_id = create_chat()["id"]
 
-    append_message(chat_id, "user", req.message)
-
     core = await run_in_threadpool(state.get_core)
+    saved_chat = load_chat(chat_id)
+    core.restore_history((saved_chat or {}).get("messages", []))
+    append_message(chat_id, "user", req.message)
     raw = await run_in_threadpool(core.process_command, req.message, False)
     text = _PREFIX_RE.sub('', raw or "")
 
@@ -127,3 +132,13 @@ async def clear_memory():
             core._provider.clear_memory()
         core._ollama_history = []
     return {"success": True}
+
+
+@router.post("/chat/restore")
+async def restore_chat(req: RestoreChatRequest):
+    data = load_chat(req.chat_id)
+    if data is None:
+        raise HTTPException(status_code=404, detail="Chat not found")
+    core = await run_in_threadpool(state.get_core)
+    core.restore_history(data.get("messages", [])[-40:])
+    return {"success": True, "messages_loaded": min(40, len(data.get("messages", [])))}

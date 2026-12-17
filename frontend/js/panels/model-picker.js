@@ -100,17 +100,17 @@ const ModelPicker = (() => {
     let cfg;
     try { cfg = await Api.settings.get(); } catch { return; }
     cloudList.innerHTML = '<p class="status-text">Loading…</p>';
-    const keys = Object.entries(cfg.api_keys || {}).filter(([, key]) => key);
-    if (!keys.length) {
+    const providers = Object.keys(cfg.api_keys || {});
+    if (!providers.length) {
       cloudList.innerHTML = '<p class="status-text">No providers connected. Add a key in Settings.</p>';
       if (State.get('mode') === 'ONLINE') _refreshBtn(cfg.online_model || 'Select Model', 'ONLINE');
       return;
     }
 
     cloudList.innerHTML = '';
-    for (const [provider, key] of keys) {
+    for (const provider of providers) {
       let models = [];
-      try { models = (await Api.settings.fetchModels(provider, key)).models || []; } catch {}
+      try { models = (await Api.settings.fetchModels(provider)).models || []; } catch {}
       if (!models.length && cfg.online_model) models = [cfg.online_model];
       models.forEach(name => {
         const active = State.get('mode') === 'ONLINE' && cfg.online_provider === provider && cfg.online_model === name;

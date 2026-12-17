@@ -113,7 +113,6 @@ const ModelsCloud = (() => {
     }
 
     if (_cloudView === 'models') {
-      const apiKey = (cfg.api_keys || {})[_cloudProvider];
       const host = document.createElement('div');
       host.className = 'cloud-model-list';
       host.innerHTML = '<p class="status-text">Loading models…</p>';
@@ -121,7 +120,7 @@ const ModelsCloud = (() => {
 
       let models = [];
       try {
-        models = (await Api.settings.fetchModels(_cloudProvider, apiKey)).models || [];
+        models = (await Api.settings.fetchModels(_cloudProvider)).models || [];
       } catch { /* report an empty list below */ }
       if (renderId !== _cloudRenderId) return;
       host.innerHTML = '';
@@ -209,6 +208,20 @@ const ModelsCloud = (() => {
     temperature.value = String(Math.min(1, Math.max(0, Number(config.temperature ?? 0.7))));
     value.value = temperature.value;
     temperature.addEventListener('input', () => { value.value = temperature.value; });
+    let maxTokens;
+    if (provider === 'anthropic') {
+      const label = document.createElement('label');
+      label.className = 'online-model-field';
+      label.innerHTML = '<span>Maximum output tokens</span>';
+      maxTokens = document.createElement('input');
+      maxTokens.type = 'number';
+      maxTokens.min = '1';
+      maxTokens.max = '200000';
+      maxTokens.step = '1';
+      maxTokens.value = String(config.max_tokens ?? 8192);
+      label.appendChild(maxTokens);
+      form.insertBefore(label, form.querySelector('.online-config-actions'));
+    }
     form.querySelector('.online-config-cancel').addEventListener('click', () => {
       form.remove();
       button.setAttribute('aria-expanded', 'false');
@@ -217,10 +230,12 @@ const ModelsCloud = (() => {
       const saveButton = event.currentTarget;
       saveButton.disabled = true;
       try {
-        await Api.models.saveOnlineConfig(provider, model, {
+        const values = {
           system_prompt: prompt.value,
           temperature: Number(temperature.value),
-        });
+        };
+        if (maxTokens) values.max_tokens = Number(maxTokens.value);
+        await Api.models.saveOnlineConfig(provider, model, values);
         Toast.show('success', 'Model settings saved', `${provider}: ${model}`);
         form.remove();
         button.setAttribute('aria-expanded', 'false');

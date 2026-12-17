@@ -9,6 +9,8 @@ pointing at it. Replaces the old customtkinter main.py.
 import threading
 import time
 import atexit
+import secrets
+from urllib.parse import quote
 
 import uvicorn
 
@@ -42,7 +44,10 @@ def _wait_for_server(timeout=10):
     url = f"http://{HOST}:{PORT}/api/health"
     while time.time() < deadline:
         try:
-            urllib.request.urlopen(url, timeout=1)
+            request = urllib.request.Request(
+                url, headers={"X-Horowa-Token": os.environ["HOROWA_TOKEN"]}
+            )
+            urllib.request.urlopen(request, timeout=1)
             return True
         except Exception:
             time.sleep(0.2)
@@ -50,7 +55,7 @@ def _wait_for_server(timeout=10):
 
 
 def main():
-    print("MAIN.PY LOADED — VERSION TEST 123")
+    os.environ["HOROWA_TOKEN"] = secrets.token_urlsafe(32)
 
     if os.name == "nt":
         try:
@@ -65,13 +70,22 @@ def main():
 
     server_thread = threading.Thread(target=_start_server, daemon=True)
     server_thread.start()
-    _wait_for_server()
+    if not _wait_for_server():
+        message = "HOROWA AI could not start its local server. Please check the application logs and try again."
+        if os.name == "nt":
+            import ctypes
+            ctypes.windll.user32.MessageBoxW(None, message, "HOROWA AI", 0x10)
+        else:
+            print(message)
+        if _server is not None:
+            _server.should_exit = True
+        raise SystemExit(1)
 
     import webview
 
     window = webview.create_window(
         "HOROWA AI",
-        url=f"http://{HOST}:{PORT}",
+        url=f"http://{HOST}:{PORT}/?token={quote(os.environ['HOROWA_TOKEN'])}",
         width=1180,
         height=780,
         min_size=(860, 560),

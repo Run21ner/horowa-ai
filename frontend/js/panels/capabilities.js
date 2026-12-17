@@ -130,7 +130,7 @@ const CapabilitiesPanel = (() => {
     actions.style.cssText = 'display:flex;gap:6px;margin-top:8px;';
     actions.appendChild(_btn('ghost-btn', '⊕ Import tool (.py)', async () => {
       let path = await _pick('file');
-      if (!path) path = prompt('Full path to a .py tool file:');
+      if (!path) path = await Modal.prompt('Import tool', 'Full path to a .py tool file');
       if (!path) return;
       try { await Api.skills.import(path); setSt('✓ Imported', 'var(--green)'); _renderTools(); }
       catch { setSt('⚠ Import failed', 'var(--red)'); }

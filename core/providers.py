@@ -101,11 +101,11 @@ class GeminiProvider:
                     name = m.name.replace("models/", "")
                     models.append(name)
             return sorted(models) if models else [
-                "gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"
+                "gemini-2.5-flash", "gemini-2.5-pro"
             ]
         except Exception as e:
             print(f"[GEMINI MODELS] {e}")
-            return ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"]
+            return ["gemini-2.5-flash", "gemini-2.5-pro"]
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -270,6 +270,7 @@ class OpenAIProvider:
 
             return "Agent loop limit reached."
         except Exception as e:
+            self._history = previous_history
             return f"OpenAI error: {e}"
 
     def clear_memory(self):
@@ -289,7 +290,7 @@ class OpenAIProvider:
             return sorted(ids, reverse=True)
         except Exception as e:
             print(f"[OPENAI MODELS] {e}")
-            return ["gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo"]
+            return ["gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano"]
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -301,7 +302,7 @@ class AnthropicProvider:
 
     def __init__(self, api_key, model, system_prompt, confirm_callback=None,
                  tool_callback=None, api_connect_timeout=60,
-                 api_read_timeout=3600):
+                 api_read_timeout=3600, max_tokens=8192):
         self.api_key       = api_key
         self.model         = model
         self.system_prompt = system_prompt
@@ -309,6 +310,7 @@ class AnthropicProvider:
         self.tool_callback = tool_callback
         self.api_connect_timeout = api_connect_timeout
         self.api_read_timeout = api_read_timeout
+        self.max_tokens = max_tokens
         self._history      = []
 
     def _tools_payload(self):
@@ -347,7 +349,7 @@ class AnthropicProvider:
                     return stopped_response("")
                 payload = {
                     "model": self.model,
-                    "max_tokens": 2048,
+                    "max_tokens": self.max_tokens,
                     "temperature": temperature,
                     "system": system_prompt,
                     "messages": self._history,
@@ -450,6 +452,7 @@ class AnthropicProvider:
 
             return "Agent loop limit reached."
         except Exception as e:
+            self._history = previous_history
             return f"Anthropic error: {e}"
 
     def clear_memory(self):
@@ -470,10 +473,7 @@ class AnthropicProvider:
             return [m["id"] for m in resp.json().get("data", [])]
         except Exception as e:
             print(f"[ANTHROPIC MODELS] {e}")
-            return [
-                "claude-sonnet-4-5", "claude-opus-4-5",
-                "claude-3-5-sonnet-20241022", "claude-3-5-haiku-20241022"
-            ]
+            return ["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"]
 
 
 # ═══════════════════════════════════════════════════════════════

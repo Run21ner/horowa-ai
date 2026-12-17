@@ -10,7 +10,11 @@ Both paths now go through one implementation and one config key
 """
 
 import os
+import threading
 from manager import load_config, VOSK_MODEL_DIR
+
+_model_cache = {}
+_model_cache_lock = threading.Lock()
 
 
 def decode_to_pcm16(raw_bytes):
@@ -33,10 +37,14 @@ def get_custom_model_path():
 def _try_local(pcm16_bytes):
     try:
         import vosk, json
-        model_dir = get_custom_model_path() or VOSK_MODEL_DIR
+        model_dir = os.path.realpath(get_custom_model_path() or VOSK_MODEL_DIR)
         if not os.path.isdir(model_dir):
             return None
-        model = vosk.Model(model_dir)
+        with _model_cache_lock:
+            model = _model_cache.get(model_dir)
+            if model is None:
+                model = vosk.Model(model_dir)
+                _model_cache[model_dir] = model
         rec = vosk.KaldiRecognizer(model, 16000)
         rec.SetWords(False)
         rec.AcceptWaveform(pcm16_bytes)

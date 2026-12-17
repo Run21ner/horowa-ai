@@ -305,7 +305,9 @@ const ChatPanel = (() => {
     if (!chatId) {
       const data = await Api.chat.create();
       chatId = data.id;
+      await Api.chat.restore(chatId);
       State.set('currentChatId', chatId);
+      WS.emit('select_chat', { chat_id: chatId });
       SidebarPanel.refreshChats(chatId);
     }
     addMessage('user', text);
@@ -359,7 +361,9 @@ const ChatPanel = (() => {
 
   async function newChat() {
     const data = await Api.chat.create();
+    await Api.chat.restore(data.id);
     State.set('currentChatId', data.id);
+    WS.emit('select_chat', { chat_id: data.id });
     els.canvas.innerHTML = '';
     _showWelcome();
     ComposerTools.setProject(null);
@@ -371,7 +375,9 @@ const ChatPanel = (() => {
   async function openChat(chatId) {
     const data = await Api.chat.load(chatId);
     if (!data) return;
+    await Api.chat.restore(chatId);
     State.set('currentChatId', chatId);
+    WS.emit('select_chat', { chat_id: chatId });
     loadMessages(data.messages || []);
     ComposerTools.setProject(data.project_id || null);
     SidebarPanel.refreshChats(chatId);
@@ -380,11 +386,7 @@ const ChatPanel = (() => {
   }
 
   async function renameChat(chatId, newTitle) {
-    await fetch(`/api/chats/${chatId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title: newTitle }),
-    }).catch(() => {});
+    await Api.patch(`/api/chats/${chatId}`, { title: newTitle }).catch(() => {});
     SidebarPanel.refreshChats(State.get('currentChatId'));
   }
 

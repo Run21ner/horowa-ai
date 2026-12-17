@@ -15,7 +15,7 @@ import subprocess
 import time
 
 import requests
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
@@ -50,6 +50,7 @@ DEFAULT_MODEL_CONFIG = {
 DEFAULT_ONLINE_MODEL_CONFIG = {
     "system_prompt": "",
     "temperature": 0.7,
+    "max_tokens": 8192,
 }
 
 
@@ -284,6 +285,10 @@ async def get_online_model_config(provider: str, model: str):
 
 @router.post("/online/{provider}/{model}/config")
 async def save_online_model_config(provider: str, model: str, values: dict):
+    if "max_tokens" in values:
+        max_tokens = values["max_tokens"]
+        if isinstance(max_tokens, bool) or not isinstance(max_tokens, int) or not 1 <= max_tokens <= 200000:
+            raise HTTPException(status_code=422, detail="max_tokens must be an integer from 1 to 200000")
     cfg = load_config()
     key = f"{provider}:{model}"
     configs = cfg.setdefault("online_model_configs", {})

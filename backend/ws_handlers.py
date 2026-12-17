@@ -16,6 +16,7 @@ is created, since python-socketio's decorator API needs a live
 import re
 import base64
 import asyncio
+import hmac
 import threading
 import uuid
 
@@ -27,25 +28,40 @@ _PREFIX_RE = re.compile(r'^\s*\[?HOROWA(?:\s*AI)?\]?\s*:\s*', re.IGNORECASE)
 # session id -> chat_id, so streaming callbacks (which don't know
 # which browser tab triggered them) can still target a room.
 _active_chat = {}
+_active_sid = None
 _pending_confirms = {}  # request_id -> threading.Event + result holder
+_confirm_context = threading.local()
 
 
 def check_cancel(sid):
     return state.check_cancel(sid)
 
 
+def state_token():
+    from .app import API_TOKEN
+    return API_TOKEN
+
+
 def register(sio):
     """Attach all @sio.event handlers to the given AsyncServer."""
 
     @sio.event
-    async def connect(sid, environ):
+    async def connect(sid, environ, auth=None):
+        global _active_sid
+        token = auth.get("token") if isinstance(auth, dict) else None
+        if not isinstance(token, str) or not hmac.compare_digest(token, state_token()):
+            return False
+        _active_sid = sid
         state.clear_cancel(sid)
         print(f"[WS] Client connected: {sid}")
 
     @sio.event
     async def disconnect(sid):
+        global _active_sid
         state.set_cancel(sid)
         _active_chat.pop(sid, None)
+        if _active_sid == sid:
+            _active_sid = None
         print(f"[WS] Client disconnected: {sid}")
 
     @sio.event
@@ -53,11 +69,15 @@ def register(sio):
         state.set_cancel(sid)
 
     @sio.event
+    async def select_chat(sid, data):
+        _active_chat[sid] = (data or {}).get("chat_id")
+
+    @sio.event
     async def confirm_response(sid, data):
         req_id = (data or {}).get("id")
         allowed = bool((data or {}).get("allowed"))
         entry = _pending_confirms.get(req_id)
-        if entry:
+        if entry and entry["sid"] == sid:
             entry["result"] = allowed
             entry["event"].set()
 
@@ -163,7 +183,11 @@ def _run_voice(sid, core, raw_bytes, chat_id):
     permissions.set_web_enabled(False)
     from core import projects
     projects.set_active(None)
-    response = core.process_command(text, speaker_on=True, sid=sid)
+    _confirm_context.sid = sid
+    try:
+        response = core.process_command(text, speaker_on=True, sid=sid)
+    finally:
+        _confirm_context.sid = None
     response = _PREFIX_RE.sub('', response or "") or \
         "*(No text returned. Expand the tools panel to see what happened.)*"
 
@@ -202,7 +226,11 @@ def _run_chat(sid, core, text, chat_id, options=None):
     proj = projects.get_project(options.get("project_id") or "")
     projects.set_active(proj["path"] if proj else None)
     options["project"] = proj["path"] if proj else None
-    response = core.process_command(text, speaker_on=False, sid=sid, options=options)
+    _confirm_context.sid = sid
+    try:
+        response = core.process_command(text, speaker_on=False, sid=sid, options=options)
+    finally:
+        _confirm_context.sid = None
     response = _PREFIX_RE.sub('', response or "") or \
         "*(No text returned. Expand the tools panel to see what happened.)*"
 
@@ -239,8 +267,21 @@ def _emit(event, data, to=None):
 
 
 def on_gui_message(text, sender="USER"):
-    """gui_callback — invoked by mic/hotword flow with recognized text."""
-    _emit("chat_message_recognized", {"text": text, "sender": sender})
+    """Route recognized hotword commands through the active chat pipeline."""
+    sid = _active_sid
+    if sid is None:
+        _emit("chat_message_recognized", {"text": text, "sender": sender})
+        return
+    chat_id = _active_chat.get(sid)
+    if not chat_id:
+        from manager import create_chat
+        chat_id = create_chat()["id"]
+        _active_chat[sid] = chat_id
+    _emit("chat_message_recognized", {"text": text, "sender": sender}, to=sid)
+    _emit("thinking", {"active": True}, to=sid)
+    threading.Thread(
+        target=_run_chat, args=(sid, None, text, chat_id, {}), daemon=True
+    ).start()
 
 
 def on_amplitude(active, level=0.0):
@@ -267,11 +308,12 @@ def on_confirm_request(command, reason):
     """Wait for the web UI to approve a request, denying on timeout."""
     req_id = str(uuid.uuid4())
     evt = threading.Event()
-    _pending_confirms[req_id] = {"event": evt, "result": False}
+    sid = getattr(_confirm_context, "sid", None)
+    _pending_confirms[req_id] = {"event": evt, "result": False, "sid": sid}
 
     _emit("confirm_request", {
         "id": req_id, "command": command, "reason": reason
-    })
+    }, to=sid)
 
     answered = evt.wait(timeout=60)
     entry = _pending_confirms.pop(req_id, None)

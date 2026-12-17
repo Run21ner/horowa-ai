@@ -35,6 +35,8 @@ TEXT_LOW  = "#6B7280"   # muted text (medium gray)
 USER_BUBBLE = "#12384a"
 AI_BUBBLE   = "transparent"
 
+# Deprecated: the web UI uses frontend CSS; these Python widget helpers are unused.
+# Legacy CustomTkinter widget helpers below are unused by the web UI.
 # ── Typography ───────────────────────────────────────────────
 FONT_UI       = "Segoe UI"
 FONT_MONO     = "Cascadia Code"   # falls back to Consolas/Courier if unavailable
@@ -85,6 +87,7 @@ MIN_WIDTH  = 860
 MIN_HEIGHT = 560
 
 
+# Deprecated: this tkinter widget palette helper is unused by the web UI.
 # ── Flat-hex palette dict (for plain tk widgets: Canvas, Text) ─
 # Some modules (voice_mode.py) can't use CTk's (light, dark) tuples
 # and need resolved hex strings instead.

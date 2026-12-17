@@ -10,9 +10,10 @@ _web_enabled = local()
 
 _DANGEROUS = re.compile(
     r"\b(?:rm|rmdir|del|erase|format|shutdown|reboot|taskkill|reg|powershell|"
-    r"cmd|curl|wget|chmod|chown|mkfs|dd|sudo|pip|npm)\b|[>|;&]|\.\.[\\/]",
+    r"cmd|curl|wget|chmod|chown|mkfs|dd|sudo|pip|npm)\b|\.\.[\\/]",
     re.I,
 )
+_SHELL_META = re.compile(r"[>|;&]")
 _RISKY_NAME = re.compile(
     r"write|delete|remove|shell|command|exec|run|file|kill|install|move|rename", re.I
 )
@@ -49,10 +50,14 @@ def needs_confirmation(mod, args):
         return True
     if getattr(mod, "SKILL_READ_ONLY", False):
         return False
-    return any(
-        isinstance(value, str) and _DANGEROUS.search(value)
-        for value in (args or {}).values()
-    )
+    for name, value in (args or {}).items():
+        if not isinstance(value, str):
+            continue
+        if _DANGEROUS.search(value):
+            return True
+        if str(name).lower() in {"command", "cmd", "shell"} and _SHELL_META.search(value):
+            return True
+    return False
 
 
 def set_web_enabled(value):

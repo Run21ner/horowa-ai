@@ -35,7 +35,7 @@ VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.1
 OLLAMA_DOWNLOAD_URL = "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip"
 
 ANIM_KEYS = [
-    "anim_sphere", "anim_ripple", "anim_message_fade",
+    "anim_global", "anim_sphere", "anim_ripple", "anim_message_fade",
     "anim_button_pulse", "anim_thinking_scan", "anim_status_flash",
 ]
 
@@ -71,8 +71,13 @@ async def system_stats():
 @router.get("/settings")
 async def get_settings():
     cfg = load_config()
+    api_keys = {
+        provider: (key[:3] + "…" + key[-4:] if len(key) > 7 else "••••")
+        for provider, key in cfg.get("api_keys", {}).items()
+        if isinstance(key, str) and key
+    }
     return {
-        "api_keys": cfg.get("api_keys", {}),
+        "api_keys": api_keys,
         "online_provider": cfg.get("online_provider", "gemini"),
         "online_model": cfg.get("online_model", ""),
         "online_system_prompt": cfg.get("online_system_prompt", ""),
@@ -103,8 +108,19 @@ class SettingsRequest(BaseModel):
 async def save_settings(req: SettingsRequest):
     cfg = load_config()
     if req.api_keys is not None:
-        keys = cfg.get("api_keys", {})
-        keys.update(req.api_keys)
+        keys = cfg.setdefault("api_keys", {})
+        for provider, value in req.api_keys.items():
+            if not isinstance(value, str):
+                continue
+            value = value.strip()
+            old_value = keys.get(provider, "")
+            masked_old = (old_value[:3] + "…" + old_value[-4:]
+                          if isinstance(old_value, str) and len(old_value) > 7
+                          else "••••" if old_value else "")
+            if (not value or value == old_value or value == masked_old
+                    or "…" in value or value.startswith("••••")):
+                continue
+            keys[provider] = value
         cfg["api_keys"] = keys
     if req.online_provider is not None:
         cfg["online_provider"] = req.online_provider
@@ -126,30 +142,25 @@ async def save_settings(req: SettingsRequest):
         cfg["hotword_enabled"] = req.hotword_enabled
     save_config(cfg)
 
-    reloaded = False
-    try:
-        core = state.peek_core()
-        if core:
-            core.reload_provider()
-            reloaded = True
-    except Exception:
-        pass
+    core = state.peek_core()
+    reloaded = bool(core)
+    if core:
+        core.reload_provider()
 
     return {"success": True, "reloaded": reloaded}
 
 
 @router.get("/settings/models")
-async def fetch_provider_models(provider: str, api_key: str):
-    """List available models for a given online provider + key."""
+async def fetch_provider_models(provider: str):
+    """List available models with the provider's saved key."""
     from core.providers import PROVIDER_MAP
     cls = PROVIDER_MAP.get(provider)
     if not cls:
         return {"models": []}
-    try:
-        models = cls.fetch_models(api_key)
-    except Exception:
-        models = []
-    return {"models": models}
+    key = load_config().get("api_keys", {}).get(provider, "")
+    if not key:
+        return {"models": []}
+    return {"models": cls.fetch_models(key)}
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -291,6 +302,9 @@ async def import_skill(path: str):
     """Import a skill .py file already present on disk (the web UI
     should have uploaded it via a normal file upload route first, or
     this can be pointed at a local path when running desktop-embedded)."""
+    path = os.path.realpath(path)
+    if not os.path.isfile(path) or not path.lower().endswith(".py"):
+        return {"success": False, "error": "Skill path must be an existing .py file."}
     try:
         dest = import_skill_file(path)
     except Exception as e:

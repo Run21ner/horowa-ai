@@ -3,9 +3,14 @@
 const Api = (() => {
 
   const BASE = '';   // same-origin (served by FastAPI/StaticFiles)
+  const TOKEN = new URLSearchParams(window.location.search).get('token') || '';
+
+  function authHeaders() {
+    return { 'X-Horowa-Token': TOKEN };
+  }
 
   async function _req(method, path, body) {
-    const opts = { method, headers: {} };
+    const opts = { method, headers: authHeaders() };
     if (body !== undefined) {
       opts.headers['Content-Type'] = 'application/json';
       opts.body = JSON.stringify(body);
@@ -28,6 +33,7 @@ const Api = (() => {
 
   const get    = (path)       => _req('GET', path);
   const post   = (path, body) => _req('POST', path, body ?? {});
+  const patch  = (path, body) => _req('PATCH', path, body);
   const del    = (path)       => _req('DELETE', path);
 
   // ── Chat ────────────────────────────────────────────────
@@ -38,6 +44,7 @@ const Api = (() => {
     load:      (chatId)    => get(`/api/chats/${chatId}`),
     create:    ()          => post('/api/chats'),
     clearMemory: ()        => post('/api/chat/clear-memory'),
+    restore:   (chatId)    => post('/api/chat/restore', { chat_id: chatId }),
   };
 
   // ── Models ──────────────────────────────────────────────
@@ -62,8 +69,8 @@ const Api = (() => {
   const settings = {
     get:            ()          => get('/api/settings'),
     save:           (values)    => post('/api/settings', values),
-    fetchModels:    (provider, apiKey) =>
-      get(`/api/settings/models?provider=${encodeURIComponent(provider)}&api_key=${encodeURIComponent(apiKey)}`),
+    fetchModels:    (provider) =>
+      get(`/api/settings/models?provider=${encodeURIComponent(provider)}`),
     voskDownload:   ()          => post('/api/settings/vosk-download'),
   };
 
@@ -86,7 +93,9 @@ const Api = (() => {
     uploadModel:  (file) => {
       const fd = new FormData();
       fd.append('file', file);
-      return fetch(BASE + '/api/stt/upload-model', { method: 'POST', body: fd })
+      return fetch(BASE + '/api/stt/upload-model', {
+        method: 'POST', headers: authHeaders(), body: fd,
+      })
         .then(res => res.json());
     },
   };
@@ -106,5 +115,5 @@ const Api = (() => {
   const health = () => get('/api/health');
   const system = { stats: () => get('/api/system') };
 
-  return { get, post, del, chat, models, settings, skills, downloads, stt, health, system };
+  return { get, post, patch, del, authHeaders, chat, models, settings, skills, downloads, stt, health, system };
 })();

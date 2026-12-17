@@ -131,7 +131,7 @@ A sci-fi voice assistant for Windows with Gemini, ChatGPT, Claude, and local Oll
 - Energy threshold adjustment for mic sensitivity
 
 ### 🔗 Skills Plugin System
-- **Plugin Discovery:** Auto-scan and load .py skill files from configurable folder
+- **Plugin Discovery:** Auto-scan and load `.py` tool plugins from the configured `tools/` folder
 - **Tool Execution:** AI-driven execution of custom automation tools
 - **User Approval:** Critical operations (write files, run commands) require confirmation
 - **Skill Management:** Enable, disable, import, and manage plugins from Settings
@@ -161,14 +161,14 @@ pip install -r requirements.txt
    your_project_folder/
    ├── main.py
    ├── requirements.txt
-   └── skills_plugins/  ← For custom Python plugins
+   └── tools/  ← For custom Python plugins
    ```
    
    **If using compiled .exe:**
    ```
    your_exe_folder/
    ├── Horowa_AI.exe
-   └── skills_plugins/  ← For custom Python plugins
+   └── tools/  ← For custom Python plugins
    ```
 
 3. **Launch:**
@@ -177,7 +177,32 @@ python main.py
 ```
    The built-in walkthrough will guide you through API key setup, model selection, Vosk download, and hotword training.
 
-## Project Structure
+## Project Structure (Web UI Edition)
+HOROWA AI is a local web application hosted inside a PyWebView desktop window.
+`main.py` starts the authenticated FastAPI/python-socketio service; FastAPI serves
+the offline-capable files in `frontend/`. `core/` contains provider and Ollama
+logic, while `manager.py` owns application paths and persistent chat/config data.
+
+```text
+main.py                 PyWebView launcher, server startup, per-launch token
+backend/                FastAPI routes, Socket.IO events, shared app state
+core/                   HorowaCore, AI providers, tools, permissions, skills
+frontend/
+  index.html            Web UI shell
+  css/                  UI styles
+  js/                   API client, chat, panels, and components
+  js/vendor/            Local marked, DOMPurify, and Socket.IO clients
+tools/                  Callable Python tool plugins
+skills_md/              Markdown instruction skills
+data/                   Config, chats, models, memory, and downloads
+horowa_engine/          Portable Ollama runtime and model data
+speech.py               Text-to-speech
+mic_listener.py         Optional Vosk/Google hotword input
+```
+
+### Archived pre-web GUI layout
+The following legacy tree is retained for historical context only; it is not the
+current UI architecture.
 ```
 horowa/
 ├── ENTRY POINT & CORE CONFIG
@@ -233,7 +258,7 @@ horowa/
 │   ├── vosk-model/            # Offline speech recognition
 │   └── data/                  # Portable model storage
 │
-├── skills_plugins/            # User automation plugins
+├── tools/                     # User automation plugins
 │   └── *.py                   # Custom Python skill files
 │
 ├── PROJECT FILES
@@ -244,26 +269,13 @@ horowa/
 └── .gitignore                 # Git ignore patterns
 ```
 
-## Key Architectural Changes
+## Current Architecture Notes
 
-### Per-Model Configuration
-- **Old approach:** Global system prompt and settings in Settings panel
-- **New approach:** Each model carries its own complete configuration (system prompt, temperature, GPU settings, etc.)
-- **Storage:** All per-model settings stored under `model_configs` in app config
-- **Removed:** Global System Prompt card and Runtime (Seed/Keep Alive) from Settings panel
-
-### Welcome Screen Redesign
-- **Old approach:** Large rectangular prompt buttons
-- **New approach:** Four compact AI cards in 2x2 grid with icon badges, titles, and descriptions
-  - 💡 Brainstorm ideas
-  - 💻 Write code
-  - 📄 Summarize text
-  - ✨ Explain something
-- **Functionality:** Same seed-text click behavior preserved
-
-### Skills & Agent Refactoring
-- **Merged:** `agent.py` and `tools.py` combined into `agent_tools.py`
-- **Contains:** HorowaAgent (tool-calling loop), TOOLS registry, execute_tool() function
+- **API security:** REST routes require a per-launch `X-Horowa-Token`; Socket.IO clients authenticate with the same token.
+- **Chat persistence:** Chats are JSON files; changing chats restores the latest 40 saved messages into the selected provider's history.
+- **Provider settings:** API keys are masked in responses. Cloud model discovery uses the stored key server-side.
+- **Tools and skills:** Callable Python plugins live under `tools/`; markdown prompt skills live under `skills_md/`.
+- **Offline UI:** JavaScript dependencies, including Socket.IO, are loaded from `frontend/js/vendor/`, not a CDN.
 
 ## Keyboard Shortcuts
 - **Enter:** Send message
@@ -284,11 +296,11 @@ horowa/
 - Adjust hotword confidence in Settings if misdetection occurs
 
 ### Online Mode
-- Gemini has free tier; GPT-4o-mini and Claude are paid
+- Gemini has free tier; GPT-4.1-mini and Claude are paid
 - Configure per-provider system prompts in Models sidebar
 
 ### Skills & Automation
-- Place `.py` skill files in `skills_plugins/` folder
+- Place `.py` tool plugins in `tools/` folder
 - Auto-discovered on launch or via **Rescan** in Settings
 - Disable unused skills to keep the tool list clean
 
@@ -300,10 +312,10 @@ horowa/
 
 ## Building .exe with PyInstaller
 
-Use the updated PyInstaller command:
+Build on Windows so PyInstaller uses `;` as the data-file separator:
 
 ```bash
-cd Desktop\horowa_ai && pyinstaller --windowed --onefile --name="Horowa_AI" --icon=1.ico --add-data="design_tokens.py:." --hidden-import=customtkinter --hidden-import=google.generativeai --hidden-import=openai --hidden-import=anthropic --hidden-import=pyttsx3 --hidden-import=speech_recognition --hidden-import=vosk --hidden-import=psutil --hidden-import=requests --hidden-import=PIL --hidden-import=pydub --hidden-import=pyaudio --hidden-import=core --hidden-import=core.agent_tools --hidden-import=core.skills_handler --hidden-import=core.md_skills --hidden-import=manager --hidden-import=speech --hidden-import=mic_listener --hidden-import=voice_mode --hidden-import=anim_utils --hidden-import=toast --hidden-import=welcome_screen --hidden-import=chat_box --hidden-import=chat_panel --hidden-import=controls --hidden-import=download_panel --hidden-import=models_panel --hidden-import=models_sidebar --hidden-import=settings_panel --hidden-import=sidebar --hidden-import=status_indicator --hidden-import=visualizer --hidden-import=walkthrough --collect-all=customtkinter main.py
+pyinstaller --windowed --onefile --name="Horowa_AI" --icon=1.ico --add-data "frontend;frontend" --add-data "tools;tools" --add-data "skills_md;skills_md" --add-data "design_tokens.py;." --hidden-import=backend --collect-submodules=backend --hidden-import=uvicorn --hidden-import=socketio --hidden-import=engineio --hidden-import=webview --hidden-import=core --hidden-import=core.agent_tools --hidden-import=core.skills_handler --hidden-import=core.md_skills --hidden-import=core.providers --hidden-import=manager --hidden-import=speech --hidden-import=mic_listener --hidden-import=walkthrough --hidden-import=google.genai --hidden-import=openai --hidden-import=anthropic --hidden-import=pyttsx3 --hidden-import=speech_recognition --hidden-import=vosk --hidden-import=psutil --hidden-import=requests --hidden-import=pydub --hidden-import=pyaudio main.py
 ```
 
 ## License

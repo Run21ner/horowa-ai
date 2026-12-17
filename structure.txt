@@ -1,5 +1,37 @@
-HOROWA AI - Complete Project Structure
-=====================================
+HOROWA AI - Current Web UI Structure
+====================================
+
+The current desktop application is a PyWebView window around a local
+FastAPI/python-socketio service. FastAPI serves the static frontend from
+frontend/ and protects /api routes with the per-launch token.
+
+main.py                         Launcher, token creation, Uvicorn, PyWebView
+backend/app.py                  FastAPI app, CORS, token dependency, Socket.IO
+backend/api_*.py                REST endpoints for chat, models, settings, STT
+backend/state.py                Shared HorowaCore lifecycle and state
+backend/ws_handlers.py          Authenticated streaming and voice events
+core/core.py                    Ollama routing, command pipeline, chat history
+core/providers.py               Gemini, OpenAI, and Anthropic adapters
+core/agent_tools.py             Tool schemas, approval, and execution
+core/permissions.py             Tool permission modes and risk checks
+tools/*.py                      Callable Python plugins
+skills_md/*/SKILL.md            Markdown instruction skills
+frontend/index.html              Web UI shell and local script references
+frontend/css/                    Web UI styles
+frontend/js/                     API, websocket, app, and panel modules
+frontend/js/vendor/              Locally vendored marked, DOMPurify, Socket.IO
+manager.py                      Persistent paths, config, chat JSON helpers
+data/config/                    App and project configuration
+data/chats/                     Persistent per-chat JSON messages
+horowa_engine/                  Portable Ollama runtime and model data
+speech.py                       Text-to-speech
+mic_listener.py                 Optional hotword capture (enabled by config)
+
+The remaining tree and notes below are historical planning notes from earlier
+GUI iterations. They are not an accurate map of the current application.
+
+ARCHIVED LEGACY NOTES
+=====================
 
 horowa/
 ├── main.py                      # PyWebView desktop wrapper

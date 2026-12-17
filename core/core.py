@@ -2,7 +2,6 @@
 core.py — HOROWA AI core logic and command pipeline
 """
 
-import winsound
 import os
 import re
 import time
@@ -58,13 +57,14 @@ class HorowaCore:
         HorowaSpeech = get_speech()
         self.speech = HorowaSpeech()
 
-        # Mic
-        HorowaMic = get_mic()
-        self.mic = HorowaMic(
-            gui_callback=gui_callback,
-            amplitude_callback=amplitude_callback,
-            hotword_callback=hotword_callback
-        )
+        self.mic = None
+        if self.config.get("hotword_enabled", True):
+            HorowaMic = get_mic()
+            self.mic = HorowaMic(
+                gui_callback=gui_callback,
+                amplitude_callback=amplitude_callback,
+                hotword_callback=hotword_callback
+            )
 
         # Skills
         discover_skills()
@@ -111,7 +111,7 @@ class HorowaCore:
             with open("api.txt") as f:
                 api_key = f.read().strip()
 
-        model         = cfg.get("online_model", self._default_model(provider))
+        model         = cfg.get("online_model") or self._default_model(provider)
         model_key = f"{provider}:{model}"
         online_cfg = cfg.get("online_model_configs", {}).get(model_key, {})
         system_prompt = online_cfg.get("system_prompt") or cfg.get("online_system_prompt", "")
@@ -133,6 +133,10 @@ class HorowaCore:
                     )
                     provider_kwargs["api_read_timeout"] = int(
                         cfg.get("api_read_timeout", 3600)
+                    )
+                if provider == "anthropic":
+                    provider_kwargs["max_tokens"] = int(
+                        online_cfg.get("max_tokens", 8192)
                     )
                 self._provider = cls(api_key, model, system_prompt,
                                      **provider_kwargs)
@@ -156,13 +160,22 @@ class HorowaCore:
             print(f"[PROVIDER ERROR] {e}")
             self._provider = None
 
-    @staticmethod
-    def _default_model(provider):
+    def _default_model(self, provider):
         defaults = {
-            "gemini":    "gemini-2.5-flash-lite",
-            "openai":    "gpt-4o-mini",
+            "gemini": "gemini-2.5-flash",
+            "openai": "gpt-4.1-mini",
             "anthropic": "claude-sonnet-4-5",
         }
+        cfg = self._read_config()
+        api_key = cfg.get("api_keys", {}).get(provider, "")
+        cls = PROVIDER_MAP.get(provider)
+        if api_key and cls:
+            models = cls.fetch_models(api_key)
+            preferred = defaults.get(provider)
+            if preferred in models:
+                return preferred
+            if models:
+                return models[0]
         return defaults.get(provider, "")
 
     def reload_provider(self):
@@ -174,22 +187,49 @@ class HorowaCore:
 
     @property
     def mic_active(self):
-        return self.mic.active
+        return bool(self.mic and self.mic.active)
 
     @mic_active.setter
     def mic_active(self, v):
-        self.mic.active = v
+        if self.mic:
+            self.mic.active = v
 
     @property
     def hotword_active(self):
-        return self.mic.hotword_active
+        return bool(self.mic and self.mic.hotword_active)
 
     @hotword_active.setter
     def hotword_active(self, v):
-        self.mic.hotword_active = v
+        if self.mic:
+            self.mic.hotword_active = v
 
     def start_mic(self):
-        self.mic.start()
+        if self.mic:
+            self.mic.start()
+
+    def restore_history(self, saved_messages):
+        messages = [
+            {"role": item["role"], "content": item.get("content", "")}
+            for item in (saved_messages or [])
+            if item.get("role") in ("user", "assistant")
+        ][-40:]
+        cfg = self._read_config()
+        model = cfg.get("ollama_model", "") or self.offline_model
+        system_prompt = cfg.get("model_configs", {}).get(model, {}).get("system_prompt", "")
+        self._ollama_history = [{"role": "system", "content": system_prompt}, *messages]
+        if self._provider:
+            self._provider.clear_memory()
+            if hasattr(self._provider, "_history"):
+                self._provider._history = list(messages)
+            elif getattr(self._provider, "_agent", None):
+                from google.genai import types
+                self._provider._agent.history = [
+                    types.Content(
+                        role="user" if item["role"] == "user" else "model",
+                        parts=[types.Part(text=item["content"])],
+                    )
+                    for item in messages
+                ]
 
     # ── Speech proxy ──────────────────────────────────────────
 
@@ -438,14 +478,13 @@ class HorowaCore:
 
     def process_command(self, query, speaker_on=True, sid=None, options=None):
         self.interrupt_speech()
-        winsound.Beep(800, 40)
         lower = query.lower()
 
         if "switch to online" in lower:
             self.mode = "ONLINE"
             cfg   = self._read_config()
             pname = cfg.get("online_provider", "gemini")
-            model = cfg.get("online_model", self._default_model(pname))
+            model = cfg.get("online_model") or self._default_model(pname)
             return f"Neural link established. {pname.title()} / {model} active."
         if "switch to offline" in lower:
             self.mode = "OFFLINE"

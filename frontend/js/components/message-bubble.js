@@ -20,6 +20,7 @@ const MessageBubble = (() => {
   function create({ role, text, onCopy, onEdit, onRegenerate, onSpeak, onDelete }) {
     const row = document.createElement('div');
     row.className = `bubble-row ${role} fade-in`;
+    row.rawMarkdown = text || '';
 
     if (role === 'system') {
       row.innerHTML = `<div class="bubble system">${Utils.escapeHtml(text)}</div>`;
@@ -68,7 +69,7 @@ const MessageBubble = (() => {
       b.title = title;
       b.addEventListener('click', (e) => {
         e.stopPropagation();
-        fn && fn(bubble.textContent);
+        fn && fn(title === 'Copy' ? row.rawMarkdown : bubble.textContent);
       });
       actions.appendChild(b);
       return b;
@@ -88,6 +89,7 @@ const MessageBubble = (() => {
     row.appendChild(wrap);
 
     row.updateText = (t) => {
+      row.rawMarkdown = t || '';
       if (role === 'assistant') bubble.innerHTML = _renderMarkdown(t);
       else bubble.textContent = t;
     };

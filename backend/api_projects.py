@@ -20,9 +20,12 @@ async def list_all():
 
 @router.post("")
 async def create(req: ProjectReq):
-    if not os.path.isdir(req.path):
+    if not req.path.strip():
         return {"success": False, "error": "Folder does not exist."}
-    return {"success": True, "project": projects.add_project(req.name, req.path)}
+    path = os.path.realpath(req.path)
+    if not os.path.isdir(path):
+        return {"success": False, "error": "Folder does not exist."}
+    return {"success": True, "project": projects.add_project(req.name, path)}
 
 
 @router.delete("/{pid}")
