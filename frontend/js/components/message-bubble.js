@@ -120,12 +120,14 @@ const MessageBubble = (() => {
       body.setAttribute('aria-hidden', String(!toolPanelExpanded));
       const bodyInner = document.createElement('div');
       bodyInner.className = 'tool-panel-inner';
-      calls.forEach(call => {
+      const appendCall = (call, parent) => {
         const entry = document.createElement('div');
-        entry.className = 'tool-entry';
+        entry.className = parent ? 'tool-entry subagent-tool-entry' : 'tool-entry';
         const name = document.createElement('div');
         name.className = 'tool-entry-name';
-        name.textContent = `→ ${call.name}`;
+        name.textContent = call.subagent_name
+          ? `↳ ${call.subagent_name}: ${call.name}`
+          : `→ ${call.name}`;
         const args = document.createElement('div');
         args.className = 'tool-entry-args';
         try { args.textContent = JSON.stringify(call.args ?? {}) ?? '{}'; }
@@ -135,7 +137,9 @@ const MessageBubble = (() => {
         result.textContent = call.result === null ? '…' : String(call.result);
         entry.append(name, args, result);
         bodyInner.appendChild(entry);
-      });
+        (call.children || []).forEach(child => appendCall(child, true));
+      };
+      calls.forEach(call => appendCall(call, false));
       body.appendChild(bodyInner);
 
       toggle.addEventListener('click', () => {

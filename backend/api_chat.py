@@ -52,6 +52,18 @@ class RestoreChatRequest(BaseModel):
     chat_id: str
 
 
+def _process_chat_command(core, message, chat_id):
+    from core import tasks
+
+    tasks.set_chat_id(chat_id)
+    try:
+        return core.process_command(
+            message, False, options={"context_chat_id": chat_id},
+        )
+    finally:
+        tasks.set_chat_id(None)
+
+
 @router.post("/upload")
 async def upload(file: UploadFile = File(...)):
     try:
@@ -84,10 +96,7 @@ async def chat(req: ChatRequest):
         saved_chat = load_chat(chat_id)
         core.restore_history((saved_chat or {}).get("messages", []), chat_id)
         append_message(chat_id, "user", req.message)
-        raw = await run_in_threadpool(
-            core.process_command, req.message, False,
-            options={"context_chat_id": chat_id},
-        )
+        raw = await run_in_threadpool(_process_chat_command, core, req.message, chat_id)
         text = _PREFIX_RE.sub('', raw or "")
 
         append_message(chat_id, "assistant", text)

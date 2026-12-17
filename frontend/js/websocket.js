@@ -35,6 +35,7 @@ const WS = (() => {
     const EVENTS = [
       'stream_chunk', 'stream_end', 'context_usage', 'thinking',
       'chat_message_recognized', 'amplitude', 'voice_state', 'confirm_request', 'tool_call',
+      'tasks_updated',
       'download_progress', 'download_state', 'download_complete',
       'ollama_update_available', 'ollama_update_state',
       'hotword_progress', 'hotword_trained',

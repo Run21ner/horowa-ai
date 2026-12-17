@@ -30,6 +30,7 @@ const ChatPanel = (() => {
       thinking:    document.getElementById('thinking-indicator'),
     };
 
+    _initTaskChecklist();
     els.greeting.textContent = `${Utils.greeting()}.`;
     _renderPrompts();
     _refreshRecent();
@@ -67,6 +68,7 @@ const ChatPanel = (() => {
     WS.on('stream_chunk', (data) => _onStreamChunk(data));
     WS.on('stream_end', (data) => _onStreamEnd(data));
     WS.on('tool_call', (data) => _onToolCall(data));
+    WS.on('tasks_updated', _onTasksUpdated);
     WS.on('thinking', (data) => {
       if (data.active) _generationInFlight = true;
       _setThinking(data.active);
@@ -204,6 +206,68 @@ const ChatPanel = (() => {
     els.canvas.style.display = 'none';
     els.greeting.textContent = `${Utils.greeting()}.`;
     _refreshRecent();
+  }
+
+  let _taskChecklistChatId = null;
+
+  function _initTaskChecklist() {
+    const wrapper = document.querySelector('.composer-wrapper');
+    const composer = wrapper.querySelector('.chat-composer');
+    const details = document.createElement('details');
+    details.id = 'task-checklist';
+    details.className = 'task-checklist';
+    details.hidden = true;
+
+    const summary = document.createElement('summary');
+    summary.className = 'task-checklist-summary';
+    const list = document.createElement('div');
+    list.className = 'task-checklist-list';
+    details.append(summary, list);
+    wrapper.insertBefore(details, composer);
+    els.taskChecklist = details;
+    els.taskChecklistSummary = summary;
+    els.taskChecklistList = list;
+  }
+
+  function _clearTaskChecklist() {
+    _taskChecklistChatId = null;
+    els.taskChecklist.hidden = true;
+    els.taskChecklist.open = false;
+    els.taskChecklistList.replaceChildren();
+  }
+
+  function _onTasksUpdated(data) {
+    if (!data || data.chat_id !== State.get('currentChatId')) return;
+    const tasks = Array.isArray(data.tasks)
+      ? data.tasks.filter(task => task && task.status !== 'deleted')
+      : [];
+    const chatChanged = _taskChecklistChatId !== data.chat_id;
+    _taskChecklistChatId = data.chat_id;
+    els.taskChecklist.hidden = tasks.length === 0;
+    if (!tasks.length) {
+      els.taskChecklistList.replaceChildren();
+      return;
+    }
+
+    if (chatChanged) els.taskChecklist.open = true;
+    const completed = tasks.filter(task => task.status === 'completed').length;
+    els.taskChecklistSummary.textContent = `Tasks · ${completed}/${tasks.length} completed`;
+    els.taskChecklistList.replaceChildren();
+    tasks.forEach(task => {
+      const status = ['pending', 'in_progress', 'completed'].includes(task.status)
+        ? task.status
+        : 'pending';
+      const row = document.createElement('div');
+      row.className = `task-checklist-item ${status}`;
+      const mark = document.createElement('span');
+      mark.className = 'task-checklist-mark';
+      mark.textContent = status === 'completed' ? '☑' : status === 'in_progress' ? '◐' : '☐';
+      const subject = document.createElement('span');
+      subject.className = 'task-checklist-subject';
+      subject.textContent = task.subject || 'Untitled task';
+      row.append(mark, subject);
+      els.taskChecklistList.appendChild(row);
+    });
   }
 
   function addMessage(role, text) {
@@ -352,9 +416,33 @@ const ChatPanel = (() => {
 
   function _onToolCall(data) {
     if (data.phase === 'start') {
-      _toolBuf.push({ name: data.name, args: data.args, result: null });
+      const call = {
+        name: data.name,
+        args: data.args,
+        result: null,
+        children: [],
+        subagent_name: data.subagent_name || null,
+      };
+      if (data.subagent) {
+        const parent = [..._toolBuf].reverse().find(
+          tool => tool.name === 'agent' && tool.result === null
+        );
+        if (parent) parent.children.push(call);
+        else _toolBuf.push(call);
+      } else {
+        _toolBuf.push(call);
+      }
     } else {
-      const entry = _toolBuf.find(tool => tool.name === data.name && tool.result === null);
+      let candidates = _toolBuf;
+      if (data.subagent) {
+        const parent = [..._toolBuf].reverse().find(
+          tool => tool.name === 'agent' && tool.result === null
+        );
+        if (parent) candidates = parent.children;
+      }
+      const entry = [...candidates].reverse().find(
+        tool => tool.name === data.name && tool.result === null
+      );
       if (entry) entry.result = data.result ?? '';
     }
     if (streamRow) streamRow.setToolCalls(_toolBuf);
@@ -364,6 +452,7 @@ const ChatPanel = (() => {
     const data = await Api.chat.create();
     await Api.chat.restore(data.id);
     State.set('currentChatId', data.id);
+    _clearTaskChecklist();
     WS.emit('select_chat', { chat_id: data.id });
     els.canvas.innerHTML = '';
     _showWelcome();
@@ -379,6 +468,7 @@ const ChatPanel = (() => {
     if (!data) return;
     await Api.chat.restore(chatId);
     State.set('currentChatId', chatId);
+    _clearTaskChecklist();
     WS.emit('select_chat', { chat_id: chatId });
     loadMessages(data.messages || []);
     ComposerTools.setProject(data.project_id || null);

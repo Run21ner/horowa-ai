@@ -29,7 +29,7 @@ const Modal = (() => {
       const box = _box();
       box.innerHTML = `
         <div style="font-size:14px;font-weight:700;color:var(--text-hi);margin-bottom:8px;">${Utils.escapeHtml(title)}</div>
-        ${message ? `<div style="font-size:12px;color:var(--text-med);margin-bottom:16px;">${Utils.escapeHtml(message)}</div>` : ''}
+        ${message ? `<div style="font-size:12px;color:var(--text-med);margin-bottom:16px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:50vh;overflow-y:auto;">${Utils.escapeHtml(message)}</div>` : ''}
         <div style="display:flex;gap:8px;justify-content:flex-end;">
           <button class="ghost-btn" data-act="cancel">Cancel</button>
           <button class="danger-btn" data-act="ok">Confirm</button>

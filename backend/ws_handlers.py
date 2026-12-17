@@ -28,6 +28,7 @@ _PREFIX_RE = re.compile(r'^\s*\[?HOROWA(?:\s*AI)?\]?\s*:\s*', re.IGNORECASE)
 # session id -> chat_id, so streaming callbacks (which don't know
 # which browser tab triggered them) can still target a room.
 _active_chat = {}
+_active_chat_lock = threading.RLock()
 _active_sid = None
 _pending_confirms = {}  # request_id -> threading.Event + result holder
 _confirm_context = threading.local()
@@ -82,7 +83,8 @@ def register(sio):
     async def disconnect(sid):
         global _active_sid
         state.set_cancel(sid)
-        _active_chat.pop(sid, None)
+        with _active_chat_lock:
+            _active_chat.pop(sid, None)
         if _active_sid == sid:
             _active_sid = None
         print(f"[WS] Client disconnected: {sid}")
@@ -93,7 +95,21 @@ def register(sio):
 
     @sio.event
     async def select_chat(sid, data):
-        _active_chat[sid] = (data or {}).get("chat_id")
+        chat_id = (data or {}).get("chat_id")
+        with _active_chat_lock:
+            _active_chat[sid] = chat_id
+        if chat_id:
+            from core import tasks
+            from fastapi.concurrency import run_in_threadpool
+
+            try:
+                task_items = await run_in_threadpool(tasks.list_tasks, chat_id)
+            except ValueError as exc:
+                await sio.emit("error", {"message": str(exc)}, to=sid)
+                task_items = []
+        else:
+            task_items = []
+        await sio.emit("tasks_updated", {"chat_id": chat_id, "tasks": task_items}, to=sid)
 
     @sio.event
     async def confirm_response(sid, data):
@@ -111,7 +127,8 @@ def register(sio):
         options = (data or {}).get("options") or {}
         if not text.strip():
             return
-        _active_chat[sid] = chat_id
+        with _active_chat_lock:
+            _active_chat[sid] = chat_id
 
         state.clear_cancel(sid)
         import threading
@@ -128,7 +145,8 @@ def register(sio):
         if not audio_b64:
             await sio.emit("error", {"message": "voice_input: no audio provided"}, to=sid)
             return
-        _active_chat[sid] = chat_id
+        with _active_chat_lock:
+            _active_chat[sid] = chat_id
 
         try:
             raw_bytes = base64.b64decode(audio_b64)
@@ -216,6 +234,8 @@ def _run_voice_active(sid, core, raw_bytes, chat_id):
     permissions.set_web_enabled(False)
     from core import projects
     projects.set_active(None)
+    from core import tasks
+    tasks.set_chat_id(chat_id)
     _confirm_context.sid = sid
     try:
         response = core.process_command(
@@ -224,6 +244,7 @@ def _run_voice_active(sid, core, raw_bytes, chat_id):
         )
     finally:
         _confirm_context.sid = None
+        tasks.set_chat_id(None)
     response = _PREFIX_RE.sub('', response or "") or \
         "*(No text returned. Expand the tools panel to see what happened.)*"
 
@@ -243,15 +264,21 @@ def _run_voice_active(sid, core, raw_bytes, chat_id):
 
 
 def _run_chat(sid, core, text, chat_id, options=None):
-    if not state.begin_engine_operation("chat_generation"):
-        _emit("error", {"message": "Ollama is being updated. Try sending your message again shortly."}, to=sid)
-        _emit("thinking", {"active": False}, to=sid)
-        _schedule_stream_end(sid, chat_id, "")
-        return
+    from core import tasks
+
+    tasks.set_chat_id(chat_id)
     try:
-        _run_chat_active(sid, core, text, chat_id, options)
+        if not state.begin_engine_operation("chat_generation"):
+            _emit("error", {"message": "Ollama is being updated. Try sending your message again shortly."}, to=sid)
+            _emit("thinking", {"active": False}, to=sid)
+            _schedule_stream_end(sid, chat_id, "")
+            return
+        try:
+            _run_chat_active(sid, core, text, chat_id, options)
+        finally:
+            state.end_engine_operation("chat_generation")
     finally:
-        state.end_engine_operation("chat_generation")
+        tasks.set_chat_id(None)
 
 
 def _run_chat_active(sid, core, text, chat_id, options=None):
@@ -313,17 +340,32 @@ def _emit(event, data, to=None):
     asyncio.run_coroutine_threadsafe(sio.emit(event, data, to=to), loop)
 
 
+def emit_tasks_updated(chat_id):
+    from core import tasks
+
+    payload = {"chat_id": chat_id, "tasks": tasks.list_tasks(chat_id)}
+    with _active_chat_lock:
+        sessions = [
+            sid for sid, active_chat_id in _active_chat.items()
+            if active_chat_id == chat_id
+        ]
+    for sid in sessions:
+        _emit("tasks_updated", payload, to=sid)
+
+
 def on_gui_message(text, sender="USER"):
     """Route recognized hotword commands through the active chat pipeline."""
     sid = _active_sid
     if sid is None:
         _emit("chat_message_recognized", {"text": text, "sender": sender})
         return
-    chat_id = _active_chat.get(sid)
+    with _active_chat_lock:
+        chat_id = _active_chat.get(sid)
     if not chat_id:
         from manager import create_chat
         chat_id = create_chat()["id"]
-        _active_chat[sid] = chat_id
+        with _active_chat_lock:
+            _active_chat[sid] = chat_id
     _emit("chat_message_recognized", {"text": text, "sender": sender}, to=sid)
     _emit("thinking", {"active": True}, to=sid)
     threading.Thread(

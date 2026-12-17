@@ -315,6 +315,7 @@
 }
 .tool-entry { margin-bottom: 8px; }
 .tool-entry:last-child { margin-bottom: 0; }
+.subagent-tool-entry { margin-left: 14px; padding-left: 8px; border-left: 1px solid var(--border); }
 .tool-entry-name { color: var(--accent); font-weight: 700; }
 .tool-entry-args { color: var(--text-low); font-size: 10px; }
 .tool-entry-result {
@@ -641,6 +642,49 @@ textarea {
   align-items: center;
   pointer-events: none;
 }
+
+.task-checklist {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 800px;
+  margin-bottom: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.task-checklist[hidden] { display: none; }
+
+.task-checklist-summary {
+  padding: 8px 12px;
+  color: var(--text-med);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.task-checklist-list {
+  display: grid;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 0 12px 10px;
+}
+
+.task-checklist-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--text-med);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.task-checklist-mark { flex: 0 0 14px; }
+.task-checklist-item.in_progress .task-checklist-mark { color: var(--accent); }
+.task-checklist-item.completed .task-checklist-mark { color: var(--green); }
+.task-checklist-subject { overflow-wrap: anywhere; }
 
 .chat-composer {
   pointer-events: auto;

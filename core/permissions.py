@@ -10,7 +10,14 @@ _web_enabled = local()
 
 _DANGEROUS = re.compile(
     r"\b(?:rm|rmdir|del|erase|format|shutdown|reboot|taskkill|reg|powershell|"
-    r"cmd|curl|wget|chmod|chown|mkfs|dd|sudo|pip|npm)\b|\.\.[\\/]",
+    r"cmd|curl|wget|chmod|chown|mkfs|dd|sudo|pip|npm|"
+    r"Remove-\w+|Set-\w+|Start-Process|Invoke-\w+|iex|Start-BitsTransfer|"
+    r"Download\w*|WebClient|HttpClient|WebRequest|bitsadmin)\b|-EncodedCommand\b|\.\.[\\/]",
+    re.I,
+)
+_POWERSHELL_FAST_COMMAND = re.compile(
+    r"^\s*(?:Get-ChildItem|Get-Content|Get-Process|Get-Service|Select-String)\b"
+    r"[^;&|`$(){}<>]*$",
     re.I,
 )
 _SHELL_META = re.compile(r"[>|;&]")
@@ -38,12 +45,23 @@ def confirm_builtin():
     return get_mode() != ALLOW_ALL
 
 
+def _powershell_read_only(command):
+    if not isinstance(command, str) or not command.strip() or ";" in command:
+        return False
+    if _DANGEROUS.search(command):
+        return False
+    return all(_POWERSHELL_FAST_COMMAND.fullmatch(part) for part in command.split("|"))
+
+
 def needs_confirmation(mod, args):
     mode = get_mode()
     if mode == ALLOW_ALL:
         return False
     if mode == ASK_ALL:
         return True
+    if getattr(mod, "SKILL_NAME", "") == "powershell":
+        command = (args or {}).get("command")
+        return not _powershell_read_only(command)
     if getattr(mod, "SKILL_APPROVAL_REQUIRED", False):
         return True
     if _RISKY_NAME.search(str(getattr(mod, "SKILL_NAME", "") or "")):

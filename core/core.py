@@ -98,6 +98,11 @@ class HorowaCore:
                         parts.append(f.read()[:3000])
                 except OSError:
                     continue
+        parts.append(
+            "Task tracking: For work with three or more steps, use task_create to record "
+            "the steps, task_update to maintain statuses and dependencies, and task_list "
+            "or task_get to review progress."
+        )
         return "\n\n".join(parts)
 
     # ── Provider init ─────────────────────────────────────────
@@ -430,20 +435,74 @@ class HorowaCore:
                         context_chat_id=None):
         if self.mode == "ONLINE" and self._provider is None:
             self._init_provider()
+        from .subagents import get_parent_context, use_parent_context
+
+        parent_ctx = dict(get_parent_context() or {})
+        parent_ctx.update({
+            "provider": self._provider if self.mode == "ONLINE" else None,
+            "confirm_callback": self.confirm_callback,
+            "minimize_callback": self.minimize_callback,
+            "tool_callback": self.tool_callback,
+            "cancel_check": self.cancel_check,
+            "sid": sid,
+            "extra_context": extra_context,
+            "temperature": getattr(self, "online_temperature", 0.7),
+        })
+        if self.mode != "ONLINE":
+            cfg = self._read_config()
+            model = cfg.get("ollama_model", "") or self.offline_model
+            model_cfg = cfg.get("model_configs", {}).get(model, {})
+            stop = [
+                item.strip()
+                for item in str(model_cfg.get("stop_sequences", "")).split(",")
+                if item.strip()
+            ]
+            ollama_options = {
+                "temperature": model_cfg.get("temperature", 0.7),
+                "top_p": model_cfg.get("top_p", 0.9),
+                "top_k": model_cfg.get("top_k", 40),
+                "repeat_penalty": model_cfg.get("repeat_penalty", 1.1),
+                "num_ctx": model_cfg.get("context_length", 4096),
+                "num_gpu": model_cfg.get("num_gpu_layers", -1),
+                "num_thread": model_cfg.get("num_threads", 4),
+                "seed": model_cfg.get("seed", -1),
+                "num_predict": model_cfg.get("max_tokens", -1),
+                "num_batch": model_cfg.get("batch_size", 512),
+            }
+            if stop:
+                ollama_options["stop"] = stop
+            parent_ctx["ollama"] = {
+                "model": model,
+                "url": cfg.get("ollama_url", "http://localhost:11434"),
+                "system_prompt": "\n\n".join(
+                    part for part in (
+                        model_cfg.get("system_prompt", ""),
+                        extra_context,
+                    ) if part
+                ),
+                "tools_enabled": model_cfg.get("tools_enabled", False),
+                "thinking_enabled": model_cfg.get("thinking_enabled", False),
+                "options": ollama_options,
+                "keep_alive": model_cfg.get("keep_alive", "5m"),
+                "connect_timeout": cfg.get("api_connect_timeout", 60),
+                "read_timeout": cfg.get("api_read_timeout", 3600),
+            }
+        else:
+            parent_ctx["ollama"] = None
         try:
-            if self.mode == "ONLINE":
-                if not self._provider:
-                    return "No online provider configured. Add an API key in Settings → API."
-                return self._provider.chat(
-                    query,
-                    extra_context=extra_context,
-                    temperature=self.online_temperature,
-                    stream_callback=self.stream_callback,
-                    tool_callback=self.tool_callback,
-                    sid=sid,
-                    cancel_check=self.cancel_check,
-                )
-            else:
+            with use_parent_context(parent_ctx):
+                if self.mode == "ONLINE":
+                    if not self._provider:
+                        return "No online provider configured. Add an API key in Settings → API."
+                    return self._provider.chat(
+                        query,
+                        extra_context=extra_context,
+                        temperature=self.online_temperature,
+                        stream_callback=self.stream_callback,
+                        tool_callback=self.tool_callback,
+                        sid=sid,
+                        cancel_check=self.cancel_check,
+                    )
                 return self._ollama_stream(
                     query, speaker_on=speaker_on, extra_context=extra_context,
                     sid=sid, context_chat_id=context_chat_id,

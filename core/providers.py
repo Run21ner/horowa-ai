@@ -129,7 +129,7 @@ class OpenAIProvider:
 
     def _tools_payload(self):
         from .agent_tools import generate_json_schema_tools
-        tools = generate_json_schema_tools()
+        tools = generate_json_schema_tools(getattr(self, "allowed_tools", None))
         if not tools:
             return None
         return [{"type": "function", "function": t} for t in tools]
@@ -154,7 +154,7 @@ class OpenAIProvider:
             return _stopped_response(text)
 
         try:
-            for _ in range(6):
+            for _ in range(getattr(self, "max_iterations", 6)):
                 if _cancelled(cancel_check, sid):
                     return stopped_response("")
                 payload = {
@@ -255,11 +255,16 @@ class OpenAIProvider:
                         args = json.loads(call["arguments"] or "{}")
                     except (TypeError, ValueError):
                         args = {}
-                    result = execute_tool(
-                        call["name"], args,
-                        confirm_callback=self.confirm_callback,
-                        tool_callback=tool_callback or self.tool_callback,
-                    )
+                    allowed = getattr(self, "allowed_tools", None)
+                    if allowed is not None and call["name"] not in allowed:
+                        result = f"Tool not allowed for this subagent: {call['name']}"
+                    else:
+                        executor = getattr(self, "tool_executor", None) or execute_tool
+                        result = executor(
+                            call["name"], args,
+                            confirm_callback=self.confirm_callback,
+                            tool_callback=tool_callback or self.tool_callback,
+                        )
                     tool_msg = {
                         "role": "tool",
                         "tool_call_id": call["id"],
@@ -315,7 +320,7 @@ class AnthropicProvider:
 
     def _tools_payload(self):
         from .agent_tools import generate_json_schema_tools
-        tools = generate_json_schema_tools()
+        tools = generate_json_schema_tools(getattr(self, "allowed_tools", None))
         if not tools:
             return None
         return [
@@ -344,7 +349,7 @@ class AnthropicProvider:
             return _stopped_response(text)
 
         try:
-            for _ in range(6):
+            for _ in range(getattr(self, "max_iterations", 6)):
                 if _cancelled(cancel_check, sid):
                     return stopped_response("")
                 payload = {
@@ -435,11 +440,16 @@ class AnthropicProvider:
                         "name": block["name"],
                         "input": args,
                     })
-                    result = execute_tool(
-                        block["name"], args,
-                        confirm_callback=self.confirm_callback,
-                        tool_callback=tool_callback or self.tool_callback,
-                    )
+                    allowed = getattr(self, "allowed_tools", None)
+                    if allowed is not None and block["name"] not in allowed:
+                        result = f"Tool not allowed for this subagent: {block['name']}"
+                    else:
+                        executor = getattr(self, "tool_executor", None) or execute_tool
+                        result = executor(
+                            block["name"], args,
+                            confirm_callback=self.confirm_callback,
+                            tool_callback=tool_callback or self.tool_callback,
+                        )
                     tool_results.append({
                         "type": "tool_result",
                         "tool_use_id": block["id"],

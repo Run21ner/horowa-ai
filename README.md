@@ -194,6 +194,7 @@ frontend/
   js/vendor/            Local marked, DOMPurify, and Socket.IO clients
 tools/                  Callable Python tool plugins
 skills_md/              Markdown instruction skills
+agents_md/              Markdown subagent definitions
 data/                   Config, chats, models, memory, and downloads
 horowa_engine/          Portable Ollama runtime and model data
 speech.py               Text-to-speech
@@ -274,7 +275,7 @@ horowa/
 - **API security:** REST routes require a per-launch `X-Horowa-Token`; Socket.IO clients authenticate with the same token.
 - **Chat persistence:** Chats are JSON files; changing chats restores the latest 40 saved messages into the selected provider's history.
 - **Provider settings:** API keys are masked in responses. Cloud model discovery uses the stored key server-side.
-- **Tools and skills:** Callable Python plugins live under `tools/`; markdown prompt skills live under `skills_md/`.
+- **Tools and skills:** Callable Python plugins live under `tools/`; markdown prompt skills live under `skills_md/`; subagent definitions live under `agents_md/`.
 - **Offline UI:** JavaScript dependencies, including Socket.IO, are loaded from `frontend/js/vendor/`, not a CDN.
 
 ## Keyboard Shortcuts
@@ -315,7 +316,7 @@ horowa/
 Build on Windows so PyInstaller uses `;` as the data-file separator:
 
 ```bash
-pyinstaller --windowed --onefile --name="Horowa_AI" --icon=1.ico --add-data "frontend;frontend" --add-data "tools;tools" --add-data "skills_md;skills_md" --add-data "design_tokens.py;." --hidden-import=backend --collect-submodules=backend --hidden-import=uvicorn --hidden-import=socketio --hidden-import=engineio --hidden-import=webview --hidden-import=core --hidden-import=core.agent_tools --hidden-import=core.skills_handler --hidden-import=core.md_skills --hidden-import=core.providers --hidden-import=manager --hidden-import=speech --hidden-import=mic_listener --hidden-import=walkthrough --hidden-import=google.genai --hidden-import=openai --hidden-import=anthropic --hidden-import=pyttsx3 --hidden-import=speech_recognition --hidden-import=vosk --hidden-import=psutil --hidden-import=requests --hidden-import=pydub --hidden-import=pyaudio main.py
+pyinstaller --windowed --onefile --name="Horowa_AI" --icon=1.ico --add-data "frontend;frontend" --add-data "tools;tools" --add-data "skills_md;skills_md" --add-data "agents_md;agents_md" --add-data "design_tokens.py;." --hidden-import=backend --collect-submodules=backend --hidden-import=uvicorn --hidden-import=socketio --hidden-import=engineio --hidden-import=webview --hidden-import=core --hidden-import=core.agent_tools --hidden-import=core.skills_handler --hidden-import=core.md_skills --hidden-import=core.providers --hidden-import=manager --hidden-import=speech --hidden-import=mic_listener --hidden-import=walkthrough --hidden-import=google.genai --hidden-import=openai --hidden-import=anthropic --hidden-import=pyttsx3 --hidden-import=speech_recognition --hidden-import=vosk --hidden-import=psutil --hidden-import=requests --hidden-import=pydub --hidden-import=pyaudio main.py
 ```
 
 ## License

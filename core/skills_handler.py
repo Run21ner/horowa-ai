@@ -9,6 +9,7 @@ Each skill is a standalone .py file (see skills_plugins/) that declares:
     SKILL_APPROVAL_REQUIRED bool                (optional, default False)
     SKILL_PARAMETERS        dict                (optional, default {})
     SKILL_REQUIRED_PARAMS   list[str]           (optional, default [])
+    SKILL_TOOLS             dict                (optional multi-tool definitions)
     def execute(args, approval_callback=None, minimize_callback=None) -> dict
 
 execute() must return {"success": bool, "message": str, "data": Any}.
@@ -106,6 +107,27 @@ def get_skill_module(fname):
     return None
 
 
+def _tool_specs(mod):
+    """Return callable tool definitions for a plugin, including multi-tool plugins."""
+    definitions = getattr(mod, "SKILL_TOOLS", None)
+    if definitions:
+        return [
+            (
+                name,
+                definition.get("description", ""),
+                definition.get("parameters", {}) or {},
+                definition.get("required", []) or [],
+            )
+            for name, definition in definitions.items()
+        ]
+    return [(
+        getattr(mod, "SKILL_NAME", None),
+        getattr(mod, "SKILL_DESCRIPTION", ""),
+        getattr(mod, "SKILL_PARAMETERS", {}) or {},
+        getattr(mod, "SKILL_REQUIRED_PARAMS", []) or [],
+    )]
+
+
 def import_skill_file(src_path, skills_dir=None):
     """Copy an external .py file into the skills directory (used by the
     'Import Skill' button in Settings). Returns the destination path."""
@@ -153,12 +175,18 @@ def get_all_skills(include_disabled=True):
 
 
 def find_skill_by_name(skill_name):
-    """Locate the (fname, module) for a skill by its SKILL_NAME.
+    """Locate the (fname, module) for a skill or named plugin tool.
     Skips disabled and broken (failed-to-load) skills."""
     for fname, mod, err in _discovered:
         if mod is None or fname in _disabled_skills or _hidden(mod):
             continue
-        if getattr(mod, "SKILL_NAME", None) == skill_name:
+        tool_names = getattr(mod, "SKILL_TOOLS", None)
+        is_match = (
+            skill_name in tool_names
+            if tool_names
+            else getattr(mod, "SKILL_NAME", None) == skill_name
+        )
+        if is_match:
             return fname, mod
     return None, None
 
@@ -173,7 +201,10 @@ def find_skills_by_keyword(text):
             continue
         keywords = getattr(mod, "SKILL_KEYWORDS", []) or []
         if any(kw.lower() in text for kw in keywords):
-            matches.append(getattr(mod, "SKILL_NAME", fname[:-3]))
+            matches.extend(
+                getattr(mod, "SKILL_TOOLS", {}).keys()
+                or [getattr(mod, "SKILL_NAME", fname[:-3])]
+            )
     return matches
 
 
@@ -186,84 +217,98 @@ _TYPE_MAP = {
     "integer": "INTEGER",
     "number":  "NUMBER",
     "boolean": "BOOLEAN",
+    "array":   "ARRAY",
 }
 
 
-def generate_gemini_tools():
+def generate_gemini_tools(allowed_names=None):
     """Build a google.genai TOOLS list from every enabled, valid skill's
     metadata. Skills with no SKILL_PARAMETERS get an empty-object schema
     (Gemini requires an OBJECT schema even for zero-arg tools)."""
     from google.genai import types
 
+    allowed = None if allowed_names is None else set(allowed_names)
     declarations = []
     for fname, mod, err in _discovered:
         if mod is None or fname in _disabled_skills or _hidden(mod):
             continue
-        name        = getattr(mod, "SKILL_NAME", None)
-        description = getattr(mod, "SKILL_DESCRIPTION", "")
-        params      = getattr(mod, "SKILL_PARAMETERS", {}) or {}
-        required    = getattr(mod, "SKILL_REQUIRED_PARAMS", []) or []
-        if not name:
-            continue
+        for name, description, params, required in _tool_specs(mod):
+            if not name or (allowed is not None and name not in allowed):
+                continue
+            properties = {}
+            for pname, pinfo in params.items():
+                pinfo = pinfo or {}
+                ptype = _TYPE_MAP.get(pinfo.get("type", "string"), "STRING")
+                if ptype == "ARRAY":
+                    item_info = pinfo.get("items") or {}
+                    item_type = _TYPE_MAP.get(item_info.get("type", "string"), "STRING")
+                    properties[pname] = types.Schema(
+                        type=types.Type.ARRAY,
+                        description=pinfo.get("description", ""),
+                        items=types.Schema(
+                            type=getattr(types.Type, item_type),
+                            description=item_info.get("description", ""),
+                        ),
+                    )
+                else:
+                    properties[pname] = types.Schema(
+                        type=getattr(types.Type, ptype),
+                        description=pinfo.get("description", ""),
+                    )
 
-        properties = {}
-        for pname, pinfo in params.items():
-            pinfo = pinfo or {}
-            ptype = _TYPE_MAP.get(pinfo.get("type", "string"), "STRING")
-            properties[pname] = types.Schema(
-                type=getattr(types.Type, ptype),
-                description=pinfo.get("description", "")
-            )
-
-        declarations.append(types.FunctionDeclaration(
-            name=name,
-            description=description,
-            parameters=types.Schema(
-                type=types.Type.OBJECT,
-                properties=properties,
-                required=required
-            )
-        ))
+            declarations.append(types.FunctionDeclaration(
+                name=name,
+                description=description,
+                parameters=types.Schema(
+                    type=types.Type.OBJECT,
+                    properties=properties,
+                    required=required
+                )
+            ))
 
     if not declarations:
         return []
     return [types.Tool(function_declarations=declarations)]
 
 
-def generate_json_schema_tools():
+def generate_json_schema_tools(allowed_names=None):
     """Build a plain JSON-schema tool list (name/description/parameters
     as a standard object schema) from every enabled, valid skill.
     Used by OpenAIProvider and AnthropicProvider, whose tool-calling
     APIs both accept this shape (OpenAI wraps it under "function",
     Anthropic uses it directly as "input_schema")."""
+    allowed = None if allowed_names is None else set(allowed_names)
     tools = []
     for fname, mod, err in _discovered:
         if mod is None or fname in _disabled_skills or _hidden(mod):
             continue
-        name        = getattr(mod, "SKILL_NAME", None)
-        description = getattr(mod, "SKILL_DESCRIPTION", "")
-        params      = getattr(mod, "SKILL_PARAMETERS", {}) or {}
-        required    = getattr(mod, "SKILL_REQUIRED_PARAMS", []) or []
-        if not name:
-            continue
+        for name, description, params, required in _tool_specs(mod):
+            if not name or (allowed is not None and name not in allowed):
+                continue
+            properties = {}
+            for pname, pinfo in params.items():
+                pinfo = pinfo or {}
+                prop = {
+                    "type": pinfo.get("type", "string"),
+                    "description": pinfo.get("description", ""),
+                }
+                if prop["type"] == "array":
+                    item_info = pinfo.get("items") or {}
+                    prop["items"] = {
+                        "type": item_info.get("type", "string"),
+                        "description": item_info.get("description", ""),
+                    }
+                properties[pname] = prop
 
-        properties = {}
-        for pname, pinfo in params.items():
-            pinfo = pinfo or {}
-            properties[pname] = {
-                "type": pinfo.get("type", "string"),
-                "description": pinfo.get("description", ""),
-            }
-
-        tools.append({
-            "name": name,
-            "description": description,
-            "parameters": {
-                "type": "object",
-                "properties": properties,
-                "required": required,
-            },
-        })
+            tools.append({
+                "name": name,
+                "description": description,
+                "parameters": {
+                    "type": "object",
+                    "properties": properties,
+                    "required": required,
+                },
+            })
     return tools
 
 
@@ -299,11 +344,19 @@ def execute_skill(skill_name, args, confirm_callback=None, minimize_callback=Non
             if not confirm_callback(desc, reason):
                 return "Action cancelled by user."
 
-        result = mod.execute(
-            args or {},
-            approval_callback=confirm_callback,
-            minimize_callback=minimize_callback
-        )
+        if skill_name in (getattr(mod, "SKILL_TOOLS", {}) or {}):
+            result = mod.execute_tool(
+                skill_name,
+                args or {},
+                approval_callback=confirm_callback,
+                minimize_callback=minimize_callback,
+            )
+        else:
+            result = mod.execute(
+                args or {},
+                approval_callback=confirm_callback,
+                minimize_callback=minimize_callback
+            )
     except Exception as e:
         return f"Skill error ({skill_name}): {str(e)}"
 

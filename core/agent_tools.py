@@ -82,9 +82,11 @@ _MEMORY_TOOL = types.Tool(function_declarations=[
 ])
 
 
-def current_tools():
-    tools = list(skills_handler.generate_gemini_tools())
-    tools.append(_MEMORY_TOOL)
+def current_tools(allowed_names=None):
+    allowed = None if allowed_names is None else set(allowed_names)
+    tools = list(skills_handler.generate_gemini_tools(allowed))
+    if allowed is None or "save_memory" in allowed:
+        tools.append(_MEMORY_TOOL)
     return tools
 
 
@@ -126,23 +128,25 @@ def save_memory(text, confirm_callback=None):
     return "Saved to memory."
 
 
-def generate_json_schema_tools():
+def generate_json_schema_tools(allowed_names=None):
     """Include plugin tools and the built-in persistent-memory tool."""
-    tools = skills_handler.generate_json_schema_tools()
-    tools.append({
-        "name": "save_memory",
-        "description": "Save a useful fact or preference to persistent memory.",
-        "parameters": {
-            "type": "object",
-            "properties": {
-                "text": {
-                    "type": "string",
-                    "description": "The fact or preference to remember.",
-                }
+    allowed = None if allowed_names is None else set(allowed_names)
+    tools = skills_handler.generate_json_schema_tools(allowed)
+    if allowed is None or "save_memory" in allowed:
+        tools.append({
+            "name": "save_memory",
+            "description": "Save a useful fact or preference to persistent memory.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "text": {
+                        "type": "string",
+                        "description": "The fact or preference to remember.",
+                    }
+                },
+                "required": ["text"],
             },
-            "required": ["text"],
-        },
-    })
+        })
     return tools
 
 
@@ -185,7 +189,8 @@ class HorowaAgent:
     def __init__(self, api_key, model_name, system_prompt,
                  confirm_callback=None, minimize_callback=None,
                  speech_callback=None, gemini_client=None,
-                 tool_callback=None):
+                 tool_callback=None, allowed_tools=None, max_iterations=6,
+                 tool_executor=None):
         self.client            = gemini_client or genai.Client(api_key=api_key)
         self.model_name        = model_name
         self.system_prompt     = system_prompt
@@ -193,6 +198,9 @@ class HorowaAgent:
         self.minimize_callback = minimize_callback
         self.speech_callback   = speech_callback
         self.tool_callback     = tool_callback
+        self.allowed_tools     = None if allowed_tools is None else set(allowed_tools)
+        self.max_iterations    = max_iterations
+        self.tool_executor     = tool_executor
         self.history           = []
 
     def run(self, query, extra_context="", temperature=0.7,
@@ -207,15 +215,14 @@ class HorowaAgent:
             part for part in (self.system_prompt, extra_context) if part
         )
 
-        # Tool-calling loop (max 6 iterations)
-        for _ in range(6):
+        for _ in range(self.max_iterations):
             if sid is not None and cancel_check and cancel_check(sid):
                 return "*(stopped)*"
             stream = self.client.models.generate_content_stream(
                 model=self.model_name,
                 contents=messages,
                 config=types.GenerateContentConfig(
-                    tools=current_tools(),
+                    tools=current_tools(self.allowed_tools),
                     system_instruction=system_instruction,
                     temperature=temperature,
                 )
@@ -283,13 +290,20 @@ class HorowaAgent:
                         ))
                         self.history = self.history[-40:]
                     return f"{text_buf}\n\n*(stopped)*" if text_buf else "*(stopped)*"
-                result = execute_tool(
-                    function_call.name,
-                    dict(function_call.args),
-                    confirm_callback=self.confirm_callback,
-                    minimize_callback=self.minimize_callback,
-                    tool_callback=tool_callback or self.tool_callback,
-                )
+                if (
+                    self.allowed_tools is not None
+                    and function_call.name not in self.allowed_tools
+                ):
+                    result = f"Tool not allowed for this subagent: {function_call.name}"
+                else:
+                    executor = self.tool_executor or execute_tool
+                    result = executor(
+                        function_call.name,
+                        dict(function_call.args),
+                        confirm_callback=self.confirm_callback,
+                        minimize_callback=self.minimize_callback,
+                        tool_callback=tool_callback or self.tool_callback,
+                    )
                 tool_results.append(types.Part(
                     function_response=types.FunctionResponse(
                         name=function_call.name,
