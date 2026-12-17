@@ -3,16 +3,16 @@
 .app-root {
   display: grid;
   grid-template-rows: 30px 1fr; /* Title bar (fixed) and Main area (fills) */
-  grid-template-columns: 240px 1fr;
+  grid-template-columns: 240px minmax(0, 1fr);
   height: 100vh;
   min-width: var(--min-width);
   min-height: var(--min-height);
-  transition: grid-template-columns 160ms ease-out;
+  transition: grid-template-columns calc(160ms * var(--anim-speed, 1)) ease-out;
   background: var(--bg);
 }
 
 .app-root.sidebar-collapsed {
-  grid-template-columns: 56px 1fr;
+  grid-template-columns: 56px minmax(0, 1fr);
 }
 
 /* ── Title Bar ─────────────────────────────────────────── */
@@ -66,7 +66,7 @@
   color: var(--text-med);
   font-size: 14px;
   cursor: default;
-  transition: background 160ms;
+  transition: background calc(160ms * var(--anim-speed, 1));
   border-radius: 0;
 }
 

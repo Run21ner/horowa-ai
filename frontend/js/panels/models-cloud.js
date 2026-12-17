@@ -114,8 +114,8 @@ const ModelsCloud = (() => {
 
     if (_cloudView === 'models') {
       const host = document.createElement('div');
-      host.className = 'cloud-model-list';
-      host.innerHTML = '<p class="status-text">Loading models…</p>';
+      host.className = 'cloud-model-list skeleton-list';
+      host.innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>';
       cloudHost.appendChild(host);
 
       let models = [];
@@ -124,6 +124,7 @@ const ModelsCloud = (() => {
       } catch { /* report an empty list below */ }
       if (renderId !== _cloudRenderId) return;
       host.innerHTML = '';
+      host.classList.remove('skeleton-list');
       if (!models.length) {
         host.innerHTML = '<p class="status-text">No models found. Check the API key.</p>';
         refreshBtn.disabled = false;

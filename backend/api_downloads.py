@@ -39,11 +39,16 @@ def _on_state(key, job_state, extra=None):
     if job_state == _DownloadJob.DONE:
         job = _jobs.get(key)
         label = job.label if job else key
-        _installed.insert(0, {"key": key, "label": label, "path": extra})
-        _save_installed(_installed)
+        if key != "ollama_update":
+            _installed.insert(0, {"key": key, "label": label, "path": extra})
+            _save_installed(_installed)
         _emit("download_complete", {"key": key, "path": extra})
+        if key == "ollama_engine":
+            from . import ollama_update
+            ollama_update.invalidate_installed_cache()
     elif job_state == _DownloadJob.ERROR:
-        _emit("error", {"message": f"Download failed for '{key}': {extra}"})
+        if key != "ollama_update":
+            _emit("error", {"message": f"Download failed for '{key}': {extra}"})
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -59,19 +64,26 @@ class AddDownloadRequest(BaseModel):
     final_name: str | None = None
 
 
-@router.post("")
-async def add_download(req: AddDownloadRequest):
-    existing = _jobs.get(req.key)
-    if existing and existing.state == _DownloadJob.RUNNING:
+def start_download(key, label, url, dest_dir, extract_zip=True, final_name=None):
+    existing = _jobs.get(key)
+    if existing and existing.state in (_DownloadJob.RUNNING, _DownloadJob.PAUSED):
         return {"success": False, "error": "Already downloading."}
 
     job = _DownloadJob(
-        req.key, req.label, req.url, req.dest_dir,
+        key, label, url, dest_dir,
         on_progress=_on_progress, on_state=_on_state,
+        extract_zip=extract_zip, final_name=final_name,
+    )
+    _jobs[key] = job
+    return {"success": True, "key": key}
+
+
+@router.post("")
+async def add_download(req: AddDownloadRequest):
+    return start_download(
+        req.key, req.label, req.url, req.dest_dir,
         extract_zip=req.extract_zip, final_name=req.final_name,
     )
-    _jobs[req.key] = job
-    return {"success": True, "key": req.key}
 
 
 @router.get("")

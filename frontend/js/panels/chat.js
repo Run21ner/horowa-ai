@@ -309,6 +309,7 @@ const ChatPanel = (() => {
       State.set('currentChatId', chatId);
       WS.emit('select_chat', { chat_id: chatId });
       SidebarPanel.refreshChats(chatId);
+      ContextUsage.refresh();
     }
     addMessage('user', text);
     WS.sendChatMessage(text, chatId, ComposerTools.getOptions());
@@ -368,6 +369,7 @@ const ChatPanel = (() => {
     _showWelcome();
     ComposerTools.setProject(null);
     SidebarPanel.refreshChats(data.id);
+    ContextUsage.refresh();
     App.showPanel('chat');
     SidebarPanel.setActive('chat');
   }
@@ -381,6 +383,7 @@ const ChatPanel = (() => {
     loadMessages(data.messages || []);
     ComposerTools.setProject(data.project_id || null);
     SidebarPanel.refreshChats(chatId);
+    ContextUsage.refresh();
     App.showPanel('chat');
     SidebarPanel.setActive('chat');
   }

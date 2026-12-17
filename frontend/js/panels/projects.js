@@ -19,9 +19,15 @@ const ProjectsPanel = (() => {
   }
 
   async function refresh() {
+    const showSkeletons = !host.children.length;
+    if (showSkeletons) {
+      host.classList.add('skeleton-list');
+      host.innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>';
+    }
     let items = [];
     try { items = await Api.get('/api/projects'); } catch {}
     host.innerHTML = '';
+    host.classList.remove('skeleton-list');
     if (!items.length) {
       host.innerHTML = '<p class="status-text">No projects yet. Create one and point it at a folder.</p>';
       return;

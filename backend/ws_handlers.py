@@ -42,6 +42,29 @@ def state_token():
     return API_TOKEN
 
 
+def _schedule_stream_end(sid, chat_id, full_text):
+    sio = state.get_sio()
+    loop = state.get_loop()
+    if sio is None or loop is None:
+        return
+
+    async def emit_events():
+        await sio.emit(
+            "stream_end",
+            {"chat_id": chat_id, "full_text": full_text},
+            to=sid,
+        )
+        try:
+            from fastapi.concurrency import run_in_threadpool
+            from .api_context import build_context_usage
+            usage = await run_in_threadpool(build_context_usage, chat_id or "")
+            await sio.emit("context_usage", usage, to=sid)
+        except Exception as error:
+            print(f"[CONTEXT] Could not emit context usage: {error}")
+
+    asyncio.run_coroutine_threadsafe(emit_events(), loop)
+
+
 def register(sio):
     """Attach all @sio.event handlers to the given AsyncServer."""
 
@@ -121,6 +144,17 @@ def register(sio):
 
 
 def _run_voice(sid, core, raw_bytes, chat_id):
+    if not state.begin_engine_operation("chat_generation"):
+        _emit("error", {"message": "Ollama is being updated. Try voice input again shortly."}, to=sid)
+        _emit("voice_state", {"state": "IDLE"}, to=sid)
+        return
+    try:
+        _run_voice_active(sid, core, raw_bytes, chat_id)
+    finally:
+        state.end_engine_operation("chat_generation")
+
+
+def _run_voice_active(sid, core, raw_bytes, chat_id):
     """Runs on a real OS thread. Decodes, transcribes, then reuses the
     same pipeline as typed chat (process_command + emit)."""
     sio = state.get_sio()
@@ -129,7 +163,7 @@ def _run_voice(sid, core, raw_bytes, chat_id):
         core = state.get_core()
     except Exception as e:
         asyncio.run_coroutine_threadsafe(sio.emit("error", {"message": f"Core failed to load: {e}"}, to=sid), loop)
-        asyncio.run_coroutine_threadsafe(sio.emit("stream_end", {"chat_id": chat_id, "full_text": ""}, to=sid), loop)
+        _schedule_stream_end(sid, chat_id, "")
         asyncio.run_coroutine_threadsafe(sio.emit("thinking", {"active": False}, to=sid), loop)
         return
 
@@ -175,8 +209,7 @@ def _run_voice(sid, core, raw_bytes, chat_id):
             sio.emit("thinking", {"active": False}, to=sid), loop)
         asyncio.run_coroutine_threadsafe(
             sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
-        asyncio.run_coroutine_threadsafe(
-            sio.emit("stream_end", {"chat_id": chat_id, "full_text": "*(stopped)*"}, to=sid), loop)
+        _schedule_stream_end(sid, chat_id, "*(stopped)*")
         state.clear_cancel(sid)
         return
     from core import permissions
@@ -185,7 +218,10 @@ def _run_voice(sid, core, raw_bytes, chat_id):
     projects.set_active(None)
     _confirm_context.sid = sid
     try:
-        response = core.process_command(text, speaker_on=True, sid=sid)
+        response = core.process_command(
+            text, speaker_on=True, sid=sid,
+            options={"context_chat_id": chat_id},
+        )
     finally:
         _confirm_context.sid = None
     response = _PREFIX_RE.sub('', response or "") or \
@@ -202,12 +238,23 @@ def _run_voice(sid, core, raw_bytes, chat_id):
         sio.emit("voice_state", {"state": "IDLE"}, to=sid), loop)
     asyncio.run_coroutine_threadsafe(
         sio.emit("chat_message_recognized", {"text": response, "sender": "HOROWA AI"}, to=sid), loop)
-    asyncio.run_coroutine_threadsafe(
-        sio.emit("stream_end", {"chat_id": chat_id, "full_text": response}, to=sid), loop)
+    _schedule_stream_end(sid, chat_id, response)
     state.clear_cancel(sid)
 
 
 def _run_chat(sid, core, text, chat_id, options=None):
+    if not state.begin_engine_operation("chat_generation"):
+        _emit("error", {"message": "Ollama is being updated. Try sending your message again shortly."}, to=sid)
+        _emit("thinking", {"active": False}, to=sid)
+        _schedule_stream_end(sid, chat_id, "")
+        return
+    try:
+        _run_chat_active(sid, core, text, chat_id, options)
+    finally:
+        state.end_engine_operation("chat_generation")
+
+
+def _run_chat_active(sid, core, text, chat_id, options=None):
     """Runs on a socketio background task (its own greenlet/thread)."""
     loop = state.get_loop()
     sio = state.get_sio()
@@ -215,7 +262,7 @@ def _run_chat(sid, core, text, chat_id, options=None):
         core = state.get_core()
     except Exception as e:
         asyncio.run_coroutine_threadsafe(sio.emit("error", {"message": f"Core failed to load: {e}"}, to=sid), loop)
-        asyncio.run_coroutine_threadsafe(sio.emit("stream_end", {"chat_id": chat_id, "full_text": ""}, to=sid), loop)
+        _schedule_stream_end(sid, chat_id, "")
         asyncio.run_coroutine_threadsafe(sio.emit("thinking", {"active": False}, to=sid), loop)
         return
 
@@ -223,6 +270,7 @@ def _run_chat(sid, core, text, chat_id, options=None):
     permissions.set_web_enabled((options or {}).get("web_search"))
     from core import projects
     options = dict(options or {})
+    options["context_chat_id"] = chat_id
     proj = projects.get_project(options.get("project_id") or "")
     projects.set_active(proj["path"] if proj else None)
     options["project"] = proj["path"] if proj else None
@@ -245,8 +293,7 @@ def _run_chat(sid, core, text, chat_id, options=None):
 
     asyncio.run_coroutine_threadsafe(
         sio.emit("thinking", {"active": False}, to=sid), loop)
-    asyncio.run_coroutine_threadsafe(
-        sio.emit("stream_end", {"chat_id": chat_id, "full_text": response}, to=sid), loop)
+    _schedule_stream_end(sid, chat_id, response)
     state.clear_cancel(sid)
 
 

@@ -39,9 +39,15 @@ const Toast = (() => {
       <button style="font-size:9px;color:var(--text-low);width:18px;height:18px;flex-shrink:0;">✕</button>
     `;
 
+    let dismissed = false;
     const dismiss = () => {
+      if (dismissed) return;
+      dismissed = true;
       el.classList.add('dismissing');
-      setTimeout(() => el.remove(), 150);
+      const speed = Number.parseFloat(getComputedStyle(document.body).getPropertyValue('--anim-speed')) || 1;
+      const animationsOn = !document.body.classList.contains('no-anim')
+        && !document.body.classList.contains('no-anim-modals');
+      setTimeout(() => el.remove(), animationsOn ? 180 * speed + 30 : 0);
     };
     el.querySelector('button').addEventListener('click', dismiss);
 

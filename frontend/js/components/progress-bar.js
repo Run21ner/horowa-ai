@@ -48,7 +48,13 @@ const ProgressBar = (() => {
     }
 
     function setState(state, extra) {
-      if (state === 'error') {
+      if (state === 'paused') {
+        paused = true;
+        pauseBtn.textContent = '▶ Resume';
+      } else if (state === 'running') {
+        paused = false;
+        pauseBtn.textContent = '⏸ Pause';
+      } else if (state === 'error') {
         metaEl.textContent = `Error: ${String(extra || '').slice(0, 60)}`;
         metaEl.style.color = 'var(--red)';
         fill.classList.add('error');

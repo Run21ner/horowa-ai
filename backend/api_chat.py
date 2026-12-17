@@ -73,20 +73,28 @@ async def upload(file: UploadFile = File(...)):
 
 @router.post("/chat", response_model=ChatResponse)
 async def chat(req: ChatRequest):
-    chat_id = req.chat_id
-    if not chat_id:
-        chat_id = create_chat()["id"]
+    if not state.begin_engine_operation("chat_generation"):
+        raise HTTPException(status_code=409, detail="Ollama is being updated. Try sending your message again shortly.")
+    try:
+        chat_id = req.chat_id
+        if not chat_id:
+            chat_id = create_chat()["id"]
 
-    core = await run_in_threadpool(state.get_core)
-    saved_chat = load_chat(chat_id)
-    core.restore_history((saved_chat or {}).get("messages", []))
-    append_message(chat_id, "user", req.message)
-    raw = await run_in_threadpool(core.process_command, req.message, False)
-    text = _PREFIX_RE.sub('', raw or "")
+        core = await run_in_threadpool(state.get_core)
+        saved_chat = load_chat(chat_id)
+        core.restore_history((saved_chat or {}).get("messages", []), chat_id)
+        append_message(chat_id, "user", req.message)
+        raw = await run_in_threadpool(
+            core.process_command, req.message, False,
+            options={"context_chat_id": chat_id},
+        )
+        text = _PREFIX_RE.sub('', raw or "")
 
-    append_message(chat_id, "assistant", text)
+        append_message(chat_id, "assistant", text)
 
-    return ChatResponse(response=text, chat_id=chat_id)
+        return ChatResponse(response=text, chat_id=chat_id)
+    finally:
+        state.end_engine_operation("chat_generation")
 
 
 @router.get("/chats")
@@ -125,12 +133,17 @@ async def delete_chat(chat_id: str):
 
 
 @router.post("/chat/clear-memory")
-async def clear_memory():
+async def clear_memory(payload: dict | None = None):
     core = state.peek_core()
     if core:
         if core._provider:
             core._provider.clear_memory()
         core._ollama_history = []
+        chat_id = (payload or {}).get("chat_id")
+        if chat_id:
+            context = core._context_by_chat.setdefault(chat_id, {})
+            context["history"] = []
+            context["history_override"] = True
     return {"success": True}
 
 
@@ -140,5 +153,5 @@ async def restore_chat(req: RestoreChatRequest):
     if data is None:
         raise HTTPException(status_code=404, detail="Chat not found")
     core = await run_in_threadpool(state.get_core)
-    core.restore_history(data.get("messages", [])[-40:])
+    core.restore_history(data.get("messages", [])[-40:], req.chat_id)
     return {"success": True, "messages_loaded": min(40, len(data.get("messages", [])))}

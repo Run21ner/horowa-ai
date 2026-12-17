@@ -25,7 +25,17 @@ PORT = 5000
 _server = None
 
 
-atexit.register(ollama_proc.stop)
+def _start_ollama():
+    """Start the portable Ollama process once, if it is installed."""
+    return ollama_proc.start()
+
+
+def _stop_ollama():
+    """Stop the managed Ollama process, allowing five seconds before kill."""
+    return ollama_proc.stop()
+
+
+atexit.register(_stop_ollama)
 
 
 def _start_server():
@@ -66,7 +76,7 @@ def main():
 
     walkthrough = get_walkthrough()
     walkthrough.run_if_first_time()
-    ollama_proc.start()
+    _start_ollama()
 
     server_thread = threading.Thread(target=_start_server, daemon=True)
     server_thread.start()
@@ -80,6 +90,9 @@ def main():
         if _server is not None:
             _server.should_exit = True
         raise SystemExit(1)
+
+    from backend.api_settings import start_ollama_update_checker
+    start_ollama_update_checker()
 
     import webview
 
@@ -166,7 +179,7 @@ def main():
     window.expose(pick_file)
 
     def _on_closed():
-        ollama_proc.stop()
+        _stop_ollama()
         if _server is not None:
             _server.should_exit = True
 

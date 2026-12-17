@@ -50,6 +50,8 @@ class HorowaCore:
         self.cancel_check     = cancel_check or (lambda sid: False)
         self.mode             = "OFFLINE"
         self._streaming_completed = False
+        self.last_usage = None
+        self._context_by_chat = {}
 
         self.config = self._read_config()
 
@@ -207,12 +209,16 @@ class HorowaCore:
         if self.mic:
             self.mic.start()
 
-    def restore_history(self, saved_messages):
+    def restore_history(self, saved_messages, chat_id=None):
         messages = [
             {"role": item["role"], "content": item.get("content", "")}
             for item in (saved_messages or [])
             if item.get("role") in ("user", "assistant")
         ][-40:]
+        if chat_id:
+            context = self._context_by_chat.setdefault(chat_id, {})
+            context["history"] = messages
+            context["history_override"] = True
         cfg = self._read_config()
         model = cfg.get("ollama_model", "") or self.offline_model
         system_prompt = cfg.get("model_configs", {}).get(model, {}).get("system_prompt", "")
@@ -245,7 +251,9 @@ class HorowaCore:
         cancel_check = getattr(self, "cancel_check", lambda sid: False)
         return bool(sid is not None and cancel_check(sid))
 
-    def _ollama_stream(self, query, speaker_on=True, extra_context="", sid=None):
+    def _ollama_stream(self, query, speaker_on=True, extra_context="", sid=None,
+                       context_chat_id=None):
+        self.last_usage = None
         cfg   = self._read_config()
         model = cfg.get("ollama_model", "") or self.offline_model
         if not model:
@@ -363,6 +371,14 @@ class HorowaCore:
                             tool_calls_seen.extend(msg["tool_calls"])
 
                         if chunk.get("done"):
+                            prompt_count = chunk.get("prompt_eval_count")
+                            eval_count = chunk.get("eval_count")
+                            if isinstance(prompt_count, int) and isinstance(eval_count, int):
+                                self.last_usage = {
+                                    "prompt_eval_count": prompt_count,
+                                    "eval_count": eval_count,
+                                    "chat_id": context_chat_id,
+                                }
                             if thinking_buf and thinking_callback:
                                 thinking_callback("", final=True)
                             break
@@ -410,7 +426,8 @@ class HorowaCore:
 
     # ── Online AI response ────────────────────────────────────
 
-    def get_ai_response(self, query, speaker_on=True, extra_context="", sid=None):
+    def get_ai_response(self, query, speaker_on=True, extra_context="", sid=None,
+                        context_chat_id=None):
         if self.mode == "ONLINE" and self._provider is None:
             self._init_provider()
         try:
@@ -429,7 +446,7 @@ class HorowaCore:
             else:
                 return self._ollama_stream(
                     query, speaker_on=speaker_on, extra_context=extra_context,
-                    sid=sid,
+                    sid=sid, context_chat_id=context_chat_id,
                 )
         except Exception as e:
             return f"AI error: {e}"
@@ -479,6 +496,12 @@ class HorowaCore:
     def process_command(self, query, speaker_on=True, sid=None, options=None):
         self.interrupt_speech()
         lower = query.lower()
+        options = dict(options or {})
+        context_chat_id = options.get("context_chat_id")
+        self.last_usage = None
+        if context_chat_id:
+            context = self._context_by_chat.setdefault(context_chat_id, {})
+            context.update({"skill": "", "options": options})
 
         if "switch to online" in lower:
             self.mode = "ONLINE"
@@ -499,6 +522,12 @@ class HorowaCore:
         if not skill:
             skill = find_skill_by_keyword(query)
 
+        if context_chat_id:
+            self._context_by_chat[context_chat_id].update({
+                "skill": skill.get("body", "") if skill else "",
+                "options": options,
+            })
+
         context_parts = []
         if skill:
             context_parts.append(skill["body"])
@@ -511,7 +540,39 @@ class HorowaCore:
                 context_parts.append(option_context)
         extra_context = "\n\n".join(context_parts)
 
-        return self.get_ai_response(
+        response = self.get_ai_response(
             query, speaker_on=speaker_on, extra_context=extra_context,
-            sid=sid,
+            sid=sid, context_chat_id=context_chat_id,
         )
+        if context_chat_id:
+            context = self._context_by_chat[context_chat_id]
+            context["history"] = self._provider_context_history()
+            context["history_override"] = True
+        return response
+
+    def _provider_context_history(self):
+        source = getattr(self, "_ollama_history", [])
+        if self.mode == "ONLINE" and self._provider:
+            source = getattr(self._provider, "_history", None)
+            if source is None:
+                agent = getattr(self._provider, "_agent", None)
+                source = getattr(agent, "history", []) if agent else []
+
+        messages = []
+        for item in source or []:
+            if isinstance(item, dict):
+                role = item.get("role")
+                content = item.get("content", "")
+                if isinstance(content, list):
+                    content = " ".join(
+                        str(part.get("text", "")) if isinstance(part, dict) else str(part)
+                        for part in content
+                    )
+            else:
+                role = getattr(item, "role", None)
+                parts = getattr(item, "parts", []) or []
+                content = " ".join(str(getattr(part, "text", "") or "") for part in parts)
+            role = "assistant" if role in ("assistant", "model") else role
+            if role in ("user", "assistant"):
+                messages.append({"role": role, "content": str(content)})
+        return messages[-40:]

@@ -11,11 +11,11 @@ pattern as api_models.py.
 
 import ctypes
 import os
-import threading
 
 import psutil
 import requests
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
 
 from manager import (
@@ -34,10 +34,24 @@ router = APIRouter(prefix="/api", tags=["settings"])
 VOSK_MODEL_URL = "https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip"
 OLLAMA_DOWNLOAD_URL = "https://github.com/ollama/ollama/releases/latest/download/ollama-windows-amd64.zip"
 
-ANIM_KEYS = [
-    "anim_global", "anim_sphere", "anim_ripple", "anim_message_fade",
-    "anim_button_pulse", "anim_thinking_scan", "anim_status_flash",
-]
+ANIMATION_DEFAULTS = {
+    "anim_global": None,
+    "anim_panels": None,
+    "anim_chat": None,
+    "anim_buttons": None,
+    "anim_lists": None,
+    "anim_modals": None,
+    "anim_voice": None,
+    "anim_shimmer": None,
+    "anim_speed": "normal",
+    "anim_sphere": None,
+    "anim_ripple": None,
+    "anim_message_fade": None,
+    "anim_button_pulse": None,
+    "anim_thinking_scan": None,
+    "anim_status_flash": None,
+}
+ANIM_KEYS = tuple(ANIMATION_DEFAULTS)
 
 
 def _emit(event, data):
@@ -83,7 +97,7 @@ async def get_settings():
         "online_system_prompt": cfg.get("online_system_prompt", ""),
         "api_connect_timeout": cfg.get("api_connect_timeout", 60),
         "api_read_timeout": cfg.get("api_read_timeout", 3600),
-        "animations": {k: cfg.get(k, True) for k in ANIM_KEYS},
+        "animations": {k: cfg.get(k, ANIMATION_DEFAULTS[k]) for k in ANIM_KEYS},
         "skills_dir": cfg.get("skills_dir", "tools"),
         "ollama_models_dir": cfg.get("ollama_models_dir", ""),
         "hotword_enabled": cfg.get("hotword_enabled", True),
@@ -134,7 +148,9 @@ async def save_settings(req: SettingsRequest):
         cfg["api_read_timeout"] = req.api_read_timeout
     if req.animations is not None:
         for k, v in req.animations.items():
-            if k in ANIM_KEYS:
+            if k == "anim_speed" and v in ("slow", "normal", "fast"):
+                cfg[k] = v
+            elif k in ANIM_KEYS and k != "anim_speed" and isinstance(v, bool):
                 cfg[k] = v
     if req.skills_dir is not None:
         cfg["skills_dir"] = req.skills_dir
@@ -171,35 +187,11 @@ async def fetch_provider_models(provider: str):
 async def vosk_download():
     if os.path.isdir(VOSK_MODEL_DIR):
         return {"success": True, "already_installed": True}
-    threading.Thread(target=_do_vosk_download, daemon=True).start()
-    return {"success": True, "started": True}
-
-
-def _do_vosk_download():
-    import urllib.request, zipfile, shutil
-
-    def _prog(b, bs, total):
-        if total > 0:
-            pct = min(100, int(b * bs * 100 / total))
-            _emit("download_progress", {"key": "vosk", "pct": pct})
-
-    zip_path = os.path.join(ENGINE_DIR, "_vosk_tmp.zip")
-    try:
-        os.makedirs(ENGINE_DIR, exist_ok=True)
-        urllib.request.urlretrieve(VOSK_MODEL_URL, zip_path, reporthook=_prog)
-        with zipfile.ZipFile(zip_path, "r") as z:
-            names = z.namelist()
-            top = names[0].split("/")[0] if names else ""
-            z.extractall(ENGINE_DIR)
-        os.remove(zip_path)
-        extracted = os.path.join(ENGINE_DIR, top)
-        if os.path.isdir(extracted) and extracted != VOSK_MODEL_DIR:
-            if os.path.isdir(VOSK_MODEL_DIR):
-                shutil.rmtree(VOSK_MODEL_DIR)
-            os.rename(extracted, VOSK_MODEL_DIR)
-        _emit("download_complete", {"key": "vosk", "path": VOSK_MODEL_DIR})
-    except Exception as e:
-        _emit("error", {"message": f"Vosk download failed: {e}"})
+    from . import api_downloads
+    return api_downloads.start_download(
+        "vosk", "Vosk speech model", VOSK_MODEL_URL, ENGINE_DIR,
+        extract_zip=True, final_name=os.path.basename(VOSK_MODEL_DIR),
+    )
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -210,28 +202,58 @@ def _do_vosk_download():
 async def ollama_download():
     if os.path.exists(ENGINE_PATH):
         return {"success": True, "already_installed": True}
-    threading.Thread(target=_do_ollama_download, daemon=True).start()
-    return {"success": True, "started": True}
+    from . import api_downloads
+    return api_downloads.start_download(
+        "ollama_engine", "Ollama engine", OLLAMA_DOWNLOAD_URL, ENGINE_DIR,
+        extract_zip=True,
+    )
 
 
-def _do_ollama_download():
-    import urllib.request, zipfile
+# ═══════════════════════════════════════════════════════════════
+#  OLLAMA UPDATE CHECKER AND INSTALLER
+# ═══════════════════════════════════════════════════════════════
 
-    def _prog(b, bs, total):
-        if total > 0:
-            pct = min(100, int(b * bs * 100 / total))
-            _emit("download_progress", {"key": "ollama_engine", "pct": pct})
+def start_ollama_update_checker():
+    from . import ollama_update
+    return ollama_update.start_update_checker()
 
-    zip_path = os.path.join(ENGINE_DIR, "_ollama_tmp.zip")
-    try:
-        os.makedirs(ENGINE_DIR, exist_ok=True)
-        urllib.request.urlretrieve(OLLAMA_DOWNLOAD_URL, zip_path, reporthook=_prog)
-        with zipfile.ZipFile(zip_path, "r") as z:
-            z.extractall(ENGINE_DIR)
-        os.remove(zip_path)
-        _emit("download_complete", {"key": "ollama_engine", "path": ENGINE_PATH})
-    except Exception as e:
-        _emit("error", {"message": f"Ollama engine download failed: {e}"})
+
+@router.get("/settings/ollama-update")
+async def ollama_update_status(force: bool = False):
+    from . import ollama_update
+    return await run_in_threadpool(
+        ollama_update.get_update_status,
+        force,
+        False,
+    )
+
+
+@router.post("/settings/ollama-update/install")
+async def install_ollama_update():
+    from . import ollama_update
+    started, error = await run_in_threadpool(ollama_update.start_install)
+    if not started:
+        raise HTTPException(status_code=409, detail=error)
+    return {"success": True, "state": "downloading"}
+
+
+class OllamaUpdatePreferenceRequest(BaseModel):
+    version: str | None = None
+
+
+@router.post("/settings/ollama-update/snooze")
+async def snooze_ollama_update():
+    from . import ollama_update
+    return ollama_update.snooze_update()
+
+
+@router.post("/settings/ollama-update/skip")
+async def skip_ollama_update(req: OllamaUpdatePreferenceRequest):
+    from . import ollama_update
+    result = ollama_update.skip_version(req.version)
+    if not result["success"]:
+        raise HTTPException(status_code=400, detail=result["error"])
+    return result
 
 
 # ═══════════════════════════════════════════════════════════════

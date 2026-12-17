@@ -47,7 +47,7 @@ const MessageBubble = (() => {
     let toolPanelExpanded = false;
     if (toolPanel) {
       toolPanel.className = 'tool-panel';
-      toolPanel.style.display = 'none';
+      toolPanel.hidden = true;
       col.appendChild(toolPanel);
     }
 
@@ -96,11 +96,11 @@ const MessageBubble = (() => {
     row.setToolCalls = (calls) => {
       if (!toolPanel) return;
       if (!calls?.length) {
-        toolPanel.style.display = 'none';
+        toolPanel.hidden = true;
         return;
       }
 
-      toolPanel.style.display = '';
+      toolPanel.hidden = false;
       toolPanel.replaceChildren();
       const toggle = document.createElement('button');
       toggle.className = 'tool-panel-toggle';
@@ -117,7 +117,9 @@ const MessageBubble = (() => {
 
       const body = document.createElement('div');
       body.className = 'tool-panel-body';
-      body.style.display = toolPanelExpanded ? '' : 'none';
+      body.setAttribute('aria-hidden', String(!toolPanelExpanded));
+      const bodyInner = document.createElement('div');
+      bodyInner.className = 'tool-panel-inner';
       calls.forEach(call => {
         const entry = document.createElement('div');
         entry.className = 'tool-entry';
@@ -132,16 +134,19 @@ const MessageBubble = (() => {
         result.className = 'tool-entry-result';
         result.textContent = call.result === null ? '…' : String(call.result);
         entry.append(name, args, result);
-        body.appendChild(entry);
+        bodyInner.appendChild(entry);
       });
+      body.appendChild(bodyInner);
 
       toggle.addEventListener('click', () => {
         toolPanelExpanded = !toolPanelExpanded;
-        body.style.display = toolPanelExpanded ? '' : 'none';
+        toolPanel.classList.toggle('expanded', toolPanelExpanded);
+        body.setAttribute('aria-hidden', String(!toolPanelExpanded));
         chevron.textContent = toolPanelExpanded ? '▾' : '▸';
         toggle.setAttribute('aria-expanded', String(toolPanelExpanded));
       });
       toolPanel.append(toggle, body);
+      toolPanel.classList.toggle('expanded', toolPanelExpanded);
     };
     row.appendCaret = () => {
       if (!bubble.querySelector('.typing-caret')) {

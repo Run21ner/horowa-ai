@@ -108,6 +108,7 @@ const ComposerTools = (() => {
       attachments = attachments.filter(item => item !== attachment);
       _render();
     })));
+    window.dispatchEvent(new Event('context-options-changed'));
   }
 
   const getOptions = () => ({

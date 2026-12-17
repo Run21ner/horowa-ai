@@ -5,6 +5,8 @@ const VoiceModePanel = (() => {
   let els = {};
   let viz = null;
   let isThinking = false;
+  let _active = false;
+  let _animationsEnabled = true;
 
   const STATE_LABEL = {
     [Visualizer.IDLE]:      '○  Idle — say "Hey Horowa"',
@@ -113,12 +115,21 @@ const VoiceModePanel = (() => {
   }
 
   function enter() {
-    viz.start();
+    _active = true;
+    if (_animationsEnabled) viz.start();
     _setState(Visualizer.IDLE);
   }
 
   function exit() {
+    _active = false;
     viz.stop();
+  }
+
+  function setAnimationsEnabled(enabled) {
+    _animationsEnabled = Boolean(enabled);
+    if (!_active) return;
+    if (_animationsEnabled) viz.start();
+    else viz.stop();
   }
 
   function setAmplitude(active, level = 0) {
@@ -143,6 +154,7 @@ const VoiceModePanel = (() => {
 
   function addBubble(role, text) {
     const row = document.createElement('div');
+    row.className = 'voice-transcript-row';
     row.style.cssText = `display:flex;flex-direction:column;margin-bottom:8px;
       align-items:${role === 'user' ? 'flex-end' : 'flex-start'};`;
     const label = role === 'user' ? 'You' : 'HOROWA';
@@ -160,5 +172,5 @@ const VoiceModePanel = (() => {
     }
   }
 
-  return { init, enter, exit, setAmplitude, showThinking, addBubble };
+  return { init, enter, exit, setAnimationsEnabled, setAmplitude, showThinking, addBubble };
 })();

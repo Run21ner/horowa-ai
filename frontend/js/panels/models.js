@@ -200,8 +200,22 @@ const ModelsPanel = (() => {
   async function refresh() {
     if (source === 'cloud') return ModelsCloud.render();
     els.refreshBtn.disabled = true;
+    const showSkeletons = !els.list.children.length;
+    if (showSkeletons) {
+      els.list.classList.add('skeleton-list');
+      els.list.innerHTML = '<div class="skeleton-card"></div><div class="skeleton-card"></div><div class="skeleton-card"></div>';
+    }
     let data;
-    try { data = await Api.models.list(); } catch { els.refreshBtn.disabled = false; return; }
+    try {
+      data = await Api.models.list();
+    } catch {
+      if (showSkeletons) {
+        els.list.classList.remove('skeleton-list');
+        els.list.innerHTML = '<p class="status-text">Could not load models.</p>';
+      }
+      els.refreshBtn.disabled = false;
+      return;
+    }
     State.set('models.list', data.models || []);
     State.set('models.active', data.active_model || '');
     _renderEngineStatus(data.engine_installed);
@@ -240,6 +254,7 @@ const ModelsPanel = (() => {
 
   function _renderList(models, activeModel) {
     els.list.innerHTML = '';
+    els.list.classList.remove('skeleton-list');
     if (!models.length) {
       els.list.innerHTML = `<p style="text-align:center;color:var(--text-low);padding:40px 0;">No models found.<br>Is Ollama running?</p>`;
       return;

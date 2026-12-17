@@ -31,6 +31,12 @@ const Api = (() => {
     return ct.includes('application/json') ? res.json() : res.text();
   }
 
+  async function _reqQuiet(path) {
+    const res = await fetch(BASE + path, { headers: authHeaders() });
+    if (!res.ok) throw new Error(`GET ${path} → ${res.status}`);
+    return res.json();
+  }
+
   const get    = (path)       => _req('GET', path);
   const post   = (path, body) => _req('POST', path, body ?? {});
   const patch  = (path, body) => _req('PATCH', path, body);
@@ -43,8 +49,12 @@ const Api = (() => {
     list:      ()          => get('/api/chats'),
     load:      (chatId)    => get(`/api/chats/${chatId}`),
     create:    ()          => post('/api/chats'),
-    clearMemory: ()        => post('/api/chat/clear-memory'),
+    clearMemory: ()        => post('/api/chat/clear-memory', { chat_id: State.get('currentChatId') }),
     restore:   (chatId)    => post('/api/chat/restore', { chat_id: chatId }),
+  };
+
+  const context = {
+    get: (chatId) => _reqQuiet(`/api/context?chat_id=${encodeURIComponent(chatId || '')}`),
   };
 
   // ── Models ──────────────────────────────────────────────
@@ -72,6 +82,12 @@ const Api = (() => {
     fetchModels:    (provider) =>
       get(`/api/settings/models?provider=${encodeURIComponent(provider)}`),
     voskDownload:   ()          => post('/api/settings/vosk-download'),
+    ollamaUpdate:   (force = false) =>
+      get(`/api/settings/ollama-update${force ? '?force=true' : ''}`),
+    installOllamaUpdate: () => post('/api/settings/ollama-update/install'),
+    downloadOllamaEngine: () => post('/api/settings/ollama-download'),
+    snoozeOllamaUpdate:  () => post('/api/settings/ollama-update/snooze'),
+    skipOllamaUpdate: (version) => post('/api/settings/ollama-update/skip', { version }),
   };
 
   // ── Skills ──────────────────────────────────────────────
@@ -115,5 +131,5 @@ const Api = (() => {
   const health = () => get('/api/health');
   const system = { stats: () => get('/api/system') };
 
-  return { get, post, patch, del, authHeaders, chat, models, settings, skills, downloads, stt, health, system };
+  return { get, post, patch, del, authHeaders, chat, context, models, settings, skills, downloads, stt, health, system };
 })();

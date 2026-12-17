@@ -82,9 +82,10 @@ async def set_mode(payload: dict):
 # Route modules register themselves on fastapi_app (created lazily so
 # they can import `state` without circular-import issues).
 def _register_routes():
-    from . import api_chat, api_models, api_settings, api_downloads, api_stt, api_projects
+    from . import api_chat, api_context, api_models, api_settings, api_downloads, api_stt, api_projects
     auth = [Depends(require_api_token)]
     fastapi_app.include_router(api_chat.router, dependencies=auth)
+    fastapi_app.include_router(api_context.router, dependencies=auth)
     fastapi_app.include_router(api_models.router, dependencies=auth)
     fastapi_app.include_router(api_settings.router, dependencies=auth)
     fastapi_app.include_router(api_downloads.router, dependencies=auth)

@@ -4,6 +4,8 @@ const App = (() => {
 
   let els = {};
   let voiceModeActive = false;
+  let _ollamaUpdateModal = null;
+  let _ollamaUpdateModalVersion = null;
   const _downloadCards = {};
 
   function init() {
@@ -28,15 +30,13 @@ const App = (() => {
     WS.connect();
     _wireTitleBar();
 
+    ContextUsage.init();
     SidebarPanel.init();
     ChatPanel.init();
     ComposerTools.init();
     ModelsPanel.init();
     SettingsPanel.init();
-    Api.settings.get().then(s => {
-      const a = s.animations || {};
-      document.body.classList.toggle('no-anim', a.anim_message_fade === false || a.anim_global === false);
-    }).catch(() => {});
+    Api.settings.get().then(applyAnimationSettings).catch(() => applyAnimationSettings({}));
     CapabilitiesPanel.init();
     PermissionMode.init();
     VoiceModePanel.init();
@@ -51,8 +51,12 @@ const App = (() => {
     });
 
     _wireDownloadEvents();
+    WS.on('ollama_update_available', showOllamaUpdate);
+    WS.on('ollama_update_state', _handleOllamaUpdateState);
+    Api.settings.ollamaUpdate().then(showOllamaUpdate).catch(() => {});
     _loadDownloads();
     _pollMode();
+    ContextUsage.refresh();
     WS.on('confirm_request', async (data) => {
       const request = data || {};
       const allowed = await Modal.confirm(
@@ -129,9 +133,40 @@ const App = (() => {
 
   const TITLES = { projects: 'Projects', chat: 'Chat', models: 'Local Models', capabilities: 'Capabilities', settings: 'Settings', voice: 'Voice Mode' };
 
+  const _panelExitTimers = new WeakMap();
+
+  function _activatePanel(key) {
+    Object.entries(els.panels).forEach(([panelKey, panel]) => {
+      if (panelKey === key) {
+        clearTimeout(_panelExitTimers.get(panel));
+        panel.classList.remove('exiting');
+        panel.classList.add('active');
+        return;
+      }
+      if (!panel.classList.contains('active')) return;
+
+      panel.classList.remove('active');
+      if (document.body.classList.contains('no-anim')
+          || document.body.classList.contains('no-anim-panels')) {
+        panel.classList.remove('exiting');
+        return;
+      }
+
+      panel.classList.add('exiting');
+      const finish = (event) => {
+        if (event && event.target !== panel) return;
+        panel.classList.remove('exiting');
+        clearTimeout(_panelExitTimers.get(panel));
+      };
+      panel.addEventListener('animationend', finish, { once: true });
+      const speed = Number.parseFloat(getComputedStyle(document.body).getPropertyValue('--anim-speed')) || 1;
+      _panelExitTimers.set(panel, setTimeout(finish, 350 * speed + 80));
+    });
+  }
+
   function showPanel(key) {
     if (voiceModeActive) exitVoiceMode();
-    Object.entries(els.panels).forEach(([k, el]) => el.classList.toggle('active', k === key));
+    _activatePanel(key);
     els.panelTitle.textContent = TITLES[key] || '';
     els.modelPicker.style.display = key === 'chat' ? '' : 'none';
     State.set('currentPanel', key);
@@ -141,8 +176,7 @@ const App = (() => {
 
   function enterVoiceMode() {
     voiceModeActive = true;
-    Object.values(els.panels).forEach(el => el.classList.remove('active'));
-    els.panels.voice.classList.add('active');
+    _activatePanel('voice');
     els.panelTitle.textContent = 'Voice Mode';
     els.modelPicker.style.display = 'none';
     VoiceModePanel.enter();
@@ -165,6 +199,7 @@ const App = (() => {
   function _setMode(mode) {
     State.set('mode', mode);
     els.modelPickerBtn.classList.toggle('online', mode === 'ONLINE');
+    ContextUsage.refresh();
   }
 
   // ── Downloads popover ────────────────────────────────────
@@ -176,7 +211,11 @@ const App = (() => {
   async function _loadDownloads() {
     let data;
     try { data = await Api.downloads.list(); } catch { return; }
-    (data.active || []).forEach(job => _ensureCard(job.key, job.label));
+    (data.active || []).forEach(job => {
+      const card = _ensureCard(job.key, job.label);
+      card.update(job.downloaded, job.total, job.speed, -1);
+      card.setState(job.state);
+    });
     _renderInstalled(data.installed || []);
   }
 
@@ -221,18 +260,94 @@ const App = (() => {
     });
     WS.on('download_state', (data) => {
       _downloadCards[data.key]?.setState(data.state, data.extra);
+      if (data.key === 'ollama_engine' && _ollamaUpdateModal
+          && ['error', 'cancelled'].includes(data.state)) {
+        _ollamaUpdateModal.setState(
+          'error',
+          data.state === 'cancelled' ? 'Ollama download cancelled.' : data.extra || 'Ollama download failed.'
+        );
+      }
     });
     WS.on('download_complete', (data) => {
       _downloadCards[data.key]?.setState('done');
       setTimeout(() => { _removeCard(data.key); _loadDownloads(); }, 900);
       Toast.show('success', 'Download complete', data.path);
+      if (data.key === 'ollama_engine') ModelsPanel.refresh();
+      if (data.key === 'ollama_engine' && _ollamaUpdateModal) {
+        _ollamaUpdateModal.setState('done', 'Ollama was downloaded. Restart HOROWA AI to start the engine.');
+      }
     });
     WS.on('error', (data) => {
       Toast.show('error', 'Something went wrong', data.message);
     });
   }
 
-  return { init, showPanel, enterVoiceMode, exitVoiceMode, _setMode };
+  function showOllamaUpdate(info, force = false, startImmediately = false) {
+    if (!info) return;
+    window.dispatchEvent(new CustomEvent('horowa-ollama-update', { detail: info }));
+    if (
+      (!info.update_available && !info.install_available)
+      || info.skipped
+      || (info.snoozed && !force)
+    ) return;
+
+    const version = info.latest || '';
+    if (_ollamaUpdateModal && _ollamaUpdateModalVersion === version) {
+      if (startImmediately) _ollamaUpdateModal.start();
+      return;
+    }
+    _ollamaUpdateModal?.close();
+    _ollamaUpdateModalVersion = version;
+    _ollamaUpdateModal = Modal.ollamaUpdate(info, {
+      onUpdate: async ({ setState }) => {
+        if (info.install_available) {
+          await Api.settings.downloadOllamaEngine();
+          setState('downloading', 'Downloading Ollama. You can pause or cancel it in Downloads.');
+          return;
+        }
+        const result = await Api.settings.installOllamaUpdate();
+        if (!result.success) throw new Error(result.error || 'Could not start the Ollama update.');
+        setState('downloading', 'Downloading the update. You can pause or cancel it in Downloads.');
+      },
+      onSnooze: async () => {
+        await Api.settings.snoozeOllamaUpdate();
+        _ollamaUpdateModal = null;
+        _ollamaUpdateModalVersion = null;
+        window.dispatchEvent(new CustomEvent('horowa-ollama-update', {
+          detail: { ...info, snoozed: true },
+        }));
+      },
+      onSkip: async () => {
+        await Api.settings.skipOllamaUpdate(version);
+        _ollamaUpdateModal = null;
+        _ollamaUpdateModalVersion = null;
+        window.dispatchEvent(new CustomEvent('horowa-ollama-update', {
+          detail: { ...info, skipped: true },
+        }));
+      },
+    });
+    if (startImmediately) _ollamaUpdateModal.start();
+  }
+
+  function _handleOllamaUpdateState(data) {
+    _ollamaUpdateModal?.setState(data.state, data.message || '');
+    if (data.state === 'error') {
+      Toast.show('error', 'Ollama update failed', data.message || 'The update could not be completed.');
+    } else if (data.state === 'done') {
+      Toast.show('success', 'Ollama updated', `Version ${data.version} is ready.`);
+      ModelsPanel.refresh();
+      Api.settings.ollamaUpdate().then(showOllamaUpdate).catch(() => {});
+    }
+  }
+
+  return {
+    init,
+    showPanel,
+    enterVoiceMode,
+    exitVoiceMode,
+    showOllamaUpdate,
+    _setMode,
+  };
 })();
 
 document.addEventListener('DOMContentLoaded', () => App.init());

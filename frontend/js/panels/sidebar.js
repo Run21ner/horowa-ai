@@ -102,6 +102,7 @@ const SidebarPanel = (() => {
 
   function _openChatMenu(chat, anchorEl) {
     const menu = document.createElement('div');
+    menu.className = 'chat-history-menu';
     menu.style.cssText = `
       position: fixed; background: var(--surface-2); border: 1px solid var(--border);
       border-radius: 8px; padding: 4px; z-index: 1000; min-width: 120px;

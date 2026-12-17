@@ -9,6 +9,7 @@ import json
 import uuid
 import shutil
 import importlib
+import threading
 from pathlib import Path
 from datetime import datetime
 
@@ -60,9 +61,12 @@ ENGINE_DIR    = os.path.join(BASE_DIR, "horowa_engine")
 ENGINE_PATH   = os.path.join(ENGINE_DIR, "ollama.exe")
 OLLAMA_DATA_DIR = os.path.join(ENGINE_DIR, "data")   # portable model storage, not %USERPROFILE%
 VOSK_MODEL_DIR= os.path.join(ENGINE_DIR, "vosk-model")
+OLLAMA_UPDATE_ZIP = os.path.join(ENGINE_DIR, "_ollama_update.zip")
+OLLAMA_BACKUP_DIR = os.path.join(ENGINE_DIR, "_backup")
 PLUGINS_DIR   = os.path.join(BASE_DIR, "tools")
 SKILLS_MD_DIR = os.path.join(BASE_DIR, "skills_md")
 _OLD_APP_DATA_DIR = Path(os.path.expanduser("~")) / "AppData" / "Local" / "Horowa"
+_CONFIG_LOCK = threading.RLock()
 
 # ═══════════════════════════════════════════════════════════════
 #  PATH INITIALIZATION
@@ -192,18 +196,26 @@ def get_walkthrough():
 
 def load_config():
     """Load configuration from config.json"""
-    if os.path.exists(CONFIG_PATH):
-        try:
-            with open(CONFIG_PATH) as f:
-                return json.load(f)
-        except Exception:
-            pass
-    return {}
+    with _CONFIG_LOCK:
+        if os.path.exists(CONFIG_PATH):
+            try:
+                with open(CONFIG_PATH) as f:
+                    return json.load(f)
+            except (OSError, ValueError):
+                pass
+        return {}
 
 def save_config(cfg):
     """Save configuration to config.json"""
-    with open(CONFIG_PATH, "w") as f:
-        json.dump(cfg, f, indent=2)
+    with _CONFIG_LOCK:
+        temp_path = CONFIG_PATH + ".tmp"
+        try:
+            with open(temp_path, "w") as f:
+                json.dump(cfg, f, indent=2)
+            os.replace(temp_path, CONFIG_PATH)
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -297,6 +309,7 @@ __all__ = [
     'CONFIG_DIR', 'CHATS_DIR', 'DOWNLOADS_DIR',
     'MEMORY_DIR', 'MEMORY_FILE',
     'CONFIG_PATH', 'CALIB_PATH', 'DOWNLOADS_STATE_PATH', 'ENGINE_DIR', 'ENGINE_PATH',
+    'OLLAMA_UPDATE_ZIP', 'OLLAMA_BACKUP_DIR',
     'VOSK_MODEL_DIR', 'PLUGINS_DIR', 'OLLAMA_DATA_DIR', 'MODELS_DIR',
     # Functions
     'init_paths', 'load_config', 'save_config',

@@ -61,6 +61,7 @@ class _DownloadJob:
         self._last_t = time.time()
         self._last_bytes = 0
         self.speed = 0.0
+        self.error = None
 
         os.makedirs(dest_dir, exist_ok=True)
         self.part_path = os.path.join(dest_dir, f"_{key}.part")
@@ -91,6 +92,9 @@ class _DownloadJob:
             with requests.get(self.url, headers=headers, stream=True, timeout=20) as r:
                 if r.status_code not in (200, 206):
                     raise Exception(f"HTTP {r.status_code}")
+                if existing and r.status_code == 200:
+                    existing = 0
+                    self.downloaded = 0
                 total_hdr = r.headers.get("Content-Range")
                 if total_hdr and "/" in total_hdr:
                     self.total = int(total_hdr.split("/")[-1])
@@ -117,6 +121,7 @@ class _DownloadJob:
             self._finish()
         except Exception as e:
             self.state = self.ERROR
+            self.error = str(e)
             self.on_state(self.key, self.state, str(e))
 
     def _tick(self):
@@ -151,6 +156,7 @@ class _DownloadJob:
                 final_path = dst
         except Exception as e:
             self.state = self.ERROR
+            self.error = str(e)
             self.on_state(self.key, self.state, str(e))
             return
         self.state = self.DONE

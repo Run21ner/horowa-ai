@@ -136,6 +136,18 @@
             <div id="composer-chips" class="composer-chips"></div>
             <div class="composer-bottom-right">
               <button id="perm-mode-btn" class="ghost-btn" type="button"></button>
+              <div class="ctx-usage">
+                <button id="ctx-pill" class="ctx-pill" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="ctx-popover" title="Context usage unavailable">
+                  <svg class="ctx-ring" viewBox="0 0 16 16" aria-hidden="true">
+                    <circle class="ctx-ring-track" cx="8" cy="8" r="6"></circle>
+                    <circle class="ctx-ring-value" cx="8" cy="8" r="6"></circle>
+                  </svg>
+                  <span class="ctx-percent">--%</span>
+                </button>
+                <div id="ctx-popover" class="ctx-popover" role="dialog" aria-label="Context usage">
+                  <div class="ctx-popover-content"></div>
+                </div>
+              </div>
               <div class="model-picker">
                 <button id="model-picker-btn" class="mode-badge" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="model-picker-panel">◈ Select Model ▾</button>
                 <div id="model-picker-panel" class="model-picker-panel">
@@ -158,7 +170,10 @@
         <div class="voice-grid">
           <div class="orb-column">
             <h3>HOROWA VOICE</h3>
-            <canvas id="orb-canvas"></canvas>
+            <div class="orb-visual">
+              <span class="orb-ring" aria-hidden="true"></span>
+              <canvas id="orb-canvas"></canvas>
+            </div>
             <p id="voice-status" class="voice-status">○  Idle — say "Hey Horowa"</p>
             <canvas id="wave-canvas" height="44"></canvas>
             <div class="voice-controls">
@@ -279,6 +294,7 @@
 <script src="js/panels/settings.js"></script>
 <script src="js/panels/voice-mode.js"></script>
 <script src="js/panels/model-picker.js"></script>
+<script src="js/panels/context-usage.js"></script>
 <script src="js/panels/capabilities.js"></script>
 <script src="js/panels/projects.js"></script>
 <script src="js/panels/composer-tools.js"></script>

@@ -101,8 +101,13 @@ async def set_models_dir(req: DirRequest):
                 "success": False,
                 "error": "Folder must contain 'blobs' and 'manifests'.",
             }
-    await run_in_threadpool(_apply_dir, p)
-    return {"success": True, "path": p}
+    if not state.begin_engine_operation("engine_control"):
+        raise HTTPException(status_code=409, detail="Ollama is being updated. Try changing the models folder again shortly.")
+    try:
+        await run_in_threadpool(_apply_dir, p)
+        return {"success": True, "path": p}
+    finally:
+        state.end_engine_operation("engine_control")
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -178,6 +183,16 @@ async def pull_model(req: PullRequest):
 
 
 def _do_pull(name):
+    if not state.begin_engine_operation("model_pull"):
+        _emit("error", {"message": "Ollama is being updated. Try the model pull again shortly."})
+        return
+    try:
+        _do_pull_active(name)
+    finally:
+        state.end_engine_operation("model_pull")
+
+
+def _do_pull_active(name):
     url = load_config().get("ollama_url", "http://localhost:11434")
     cancel = threading.Event()
     _pull_cancel[name] = cancel
@@ -318,11 +333,23 @@ async def register_gguf_hf(req: HFRegisterRequest):
     the matching .gguf file, and register it with Ollama. Runs in a
     background thread and reports progress via socketio, same pattern
     as /pull."""
+    if state.ollama_update_active():
+        raise HTTPException(status_code=409, detail="Ollama is being updated. Try registering the model again shortly.")
     threading.Thread(target=_do_hf_pull, args=(req.url,), daemon=True).start()
     return {"success": True, "started": True}
 
 
 def _do_hf_pull(url):
+    if not state.begin_engine_operation("hf_register"):
+        _emit("error", {"message": "Ollama is being updated. Try registering the model again shortly."})
+        return
+    try:
+        _do_hf_pull_active(url)
+    finally:
+        state.end_engine_operation("hf_register")
+
+
+def _do_hf_pull_active(url):
     from manager import MODELS_DIR
 
     quant = None
@@ -402,10 +429,12 @@ def _do_hf_pull(url):
 
 @router.post("/register-gguf")
 async def register_gguf(req: RegisterGGUFRequest):
-    modelfile_dir = os.path.join(ENGINE_DIR, "modelfiles")
-    os.makedirs(modelfile_dir, exist_ok=True)
-    modelfile = os.path.join(modelfile_dir, f"Modelfile_{req.name}")
+    if not state.begin_engine_operation("hf_register"):
+        raise HTTPException(status_code=409, detail="Ollama is being updated. Try registering the model again shortly.")
     try:
+        modelfile_dir = os.path.join(ENGINE_DIR, "modelfiles")
+        os.makedirs(modelfile_dir, exist_ok=True)
+        modelfile = os.path.join(modelfile_dir, f"Modelfile_{req.name}")
         with open(modelfile, "w") as f:
             f.write(f'FROM {req.path}\nPARAMETER num_ctx 4096\n')
         result = subprocess.run(
@@ -419,3 +448,5 @@ async def register_gguf(req: RegisterGGUFRequest):
         return {"success": False, "error": (result.stderr.strip() or result.stdout.strip())[:150]}
     except Exception as e:
         return {"success": False, "error": str(e)[:150]}
+    finally:
+        state.end_engine_operation("hf_register")

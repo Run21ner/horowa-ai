@@ -25,6 +25,14 @@ _loop = None                 # the asyncio event loop uvicorn is running on
 _lock = threading.Lock()
 _init_lock = threading.Lock()
 _cancel_flags = {}          # sid -> cancellation requested
+_engine_ops_lock = threading.Lock()
+_active_engine_ops = {
+    "model_pull": 0,
+    "hf_register": 0,
+    "chat_generation": 0,
+    "engine_control": 0,
+}
+_ollama_update_active = False
 
 _current_mode = "OFFLINE"    # mirrors core.mode / old app.get_mode()
 
@@ -126,6 +134,54 @@ def check_cancel(sid):
 def clear_cancel(sid):
     with _lock:
         _cancel_flags.pop(sid, None)
+
+
+def begin_engine_operation(kind):
+    if kind not in _active_engine_ops:
+        raise ValueError(f"Unknown engine operation: {kind}")
+    with _engine_ops_lock:
+        if _ollama_update_active:
+            return False
+        _active_engine_ops[kind] += 1
+        return True
+
+
+def end_engine_operation(kind):
+    if kind not in _active_engine_ops:
+        raise ValueError(f"Unknown engine operation: {kind}")
+    with _engine_ops_lock:
+        if _active_engine_ops[kind] <= 0:
+            raise RuntimeError(f"Engine operation is not active: {kind}")
+        _active_engine_ops[kind] -= 1
+
+
+def begin_ollama_update():
+    global _ollama_update_active
+    with _engine_ops_lock:
+        if _ollama_update_active:
+            return False, "An Ollama engine update is already in progress."
+        busy = [name for name, count in _active_engine_ops.items() if count]
+        if busy:
+            labels = {
+                "model_pull": "a model pull",
+                "hf_register": "a model registration",
+                "chat_generation": "chat generation",
+                "engine_control": "an engine configuration change",
+            }
+            return False, f"Cannot update Ollama while {', '.join(labels[name] for name in busy)} is in progress."
+        _ollama_update_active = True
+        return True, ""
+
+
+def end_ollama_update():
+    global _ollama_update_active
+    with _engine_ops_lock:
+        _ollama_update_active = False
+
+
+def ollama_update_active():
+    with _engine_ops_lock:
+        return _ollama_update_active
 
 
 # ═══════════════════════════════════════════════════════════════
