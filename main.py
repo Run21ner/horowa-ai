@@ -20,7 +20,8 @@ import os
 import ollama_proc
 
 HOST = "127.0.0.1"
-PORT = 5000
+# Port can be overridden via HOROWA_PORT env var; fallback to 5000
+PORT = int(os.environ.get("HOROWA_PORT", "5000"))
 
 _server = None
 
